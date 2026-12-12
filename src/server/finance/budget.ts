@@ -1,3 +1,5 @@
+import { monthRange } from "@/lib/dates";
+
 export type BudgetState = "ok" | "warning" | "exceeded";
 
 export type BudgetEvaluation = {
@@ -17,12 +19,13 @@ export function evaluateBudget(limitPaise: number, spentPaise: number, warnAtPer
   return { limitPaise, spentPaise, remainingPaise: limitPaise - used, percentUsed, state };
 }
 
-// Picks the budget row in force for a month: the latest period_start on or before it.
-export function budgetInForce<B extends { periodStart: string }>(rows: B[], month: string): B | null {
-  const monthStart = `${month}-01`;
+// Picks the budget row in force for a month: the latest one that starts in it or before it. Rows
+// keep the date they were set for, so a limit stays in force when the month start day changes.
+export function budgetInForce<B extends { periodStart: string }>(rows: B[], month: string, startDay = 1): B | null {
+  const { end } = monthRange(month, startDay);
   let best: B | null = null;
   for (const r of rows) {
-    if (r.periodStart <= monthStart && (!best || r.periodStart > best.periodStart)) best = r;
+    if (r.periodStart < end && (!best || r.periodStart > best.periodStart)) best = r;
   }
   return best;
 }

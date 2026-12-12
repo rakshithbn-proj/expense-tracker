@@ -58,7 +58,13 @@ Status: Accepted (Milestone 2)
     same category replaces it, so limits don't need re-entering every month. Usage uses the same
     net spending as everything else. A net-refund month counts as 0% used, never negative.
 
-11. **Future split transactions.** A later `transaction_allocations` table (transaction id,
+11. **Months start on a day the user chooses** (Settings, 1–28, default 1; `users.month_start_day`).
+    A month is named after the calendar month it starts in: with day 25, `2026-11` is 25 Nov to
+    24 Dec. Totals, budgets, the daily allowance and monthly reports all use it (`monthRange`,
+    `monthOf` in `src/lib/dates.ts`). Changing it re-divides past months; a budget applies from
+    the month containing the date it was set for, so limits stay in force.
+
+12. **Future split transactions.** A later `transaction_allocations` table (transaction id,
     category id, amount) can override `transactions.category_id` without duplicating the
     financial event. Nothing in this model assumes one category forever.
 

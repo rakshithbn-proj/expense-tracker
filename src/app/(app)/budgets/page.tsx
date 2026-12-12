@@ -1,13 +1,14 @@
 import { ActionForm } from "@/components/action-form";
 import { BudgetMeter } from "@/components/charts/budget-meter";
 import { buttonClass, Card, Definition, EmptyState, inputClass, PageHeader, secondaryButtonClass } from "@/components/ui";
-import { istDate } from "@/lib/dates";
+import { istDate, monthOf } from "@/lib/dates";
 import { formatInr, formatMonth, formatMonthShort } from "@/lib/format";
 import { decimalToPaise } from "@/lib/money";
 import { requireUser } from "@/server/auth/dal";
 import { db } from "@/server/db/client";
 import { budgetInForce } from "@/server/finance/budget";
 import { budgetReasons, budgetReport, listBudgets } from "@/server/finance/budgets-service";
+import { getMonthStartDay } from "@/server/finance/month-start";
 import { budgetSuggestions, lookups } from "@/server/finance/reports-service";
 import { listReasons } from "@/server/finance/transactions-service";
 import { ReasonPicker } from "../reason-picker";
@@ -18,7 +19,8 @@ export const metadata = { title: "Budgets · Expenses" };
 
 export default async function BudgetsPage({ searchParams }: PageProps<"/budgets">) {
   const user = await requireUser();
-  const month = istDate(new Date()).slice(0, 7);
+  const startDay = await getMonthStartDay(db(), user.id);
+  const month = monthOf(istDate(new Date()), startDay);
   const query = await searchParams;
   // Each "why" has its own budgets; the picker works like the one on Overview.
   const [used, withBudgets] = await Promise.all([listReasons(db(), user.id), budgetReasons(db(), user.id)]);
@@ -47,7 +49,7 @@ export default async function BudgetsPage({ searchParams }: PageProps<"/budgets"
         <ReasonPicker basePath="/budgets" value={why} reasons={options} />
       </PageHeader>
       <p className="text-sm text-muted">
-        Monthly limits for {formatMonth(month)}
+        Monthly limits for {formatMonth(month, startDay)}
         {reason ? `, counting only payments explained with “${reason}”` : ", counting all spending"}. Each “why” has its own limits. A limit applies
         from the month you set it until you change it.
       </p>
@@ -66,7 +68,7 @@ export default async function BudgetsPage({ searchParams }: PageProps<"/budgets"
                 return (
                   <li key={`${s.scope}-${s.categoryId}`} className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2 text-sm first:border-t-0 first:pt-0">
                     <span>
-                      <strong>{name}</strong>: average {formatInr(s.averagePaise)} a month ({s.months.map(formatMonthShort).join(", ")})
+                      <strong>{name}</strong>: average {formatInr(s.averagePaise)} a month ({s.months.map((m) => formatMonthShort(m, startDay)).join(", ")})
                     </span>
                     <ActionForm action={setBudgetAction} submitLabel={`Use ${formatInr(s.suggestedPaise)}`} buttonClassName={secondaryButtonClass}>
                       <input type="hidden" name="categoryId" value={s.categoryId ?? ""} />
@@ -85,7 +87,7 @@ export default async function BudgetsPage({ searchParams }: PageProps<"/budgets"
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {targets.map((target) => {
-          const inForce = budgetInForce(rows.filter((r) => r.categoryId === target.id), month);
+          const inForce = budgetInForce(rows.filter((r) => r.categoryId === target.id), month, startDay);
           const used = usage.get(target.id);
           return (
             <Card key={target.id ?? "overall"} title={target.name}>

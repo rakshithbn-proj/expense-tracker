@@ -1,6 +1,6 @@
 import "server-only";
-import { and, eq, isNull } from "drizzle-orm";
-import { isValidMonth } from "@/lib/dates";
+import { and, eq, gt, isNull, lt } from "drizzle-orm";
+import { isValidMonth, monthRange } from "@/lib/dates";
 import { decimalToPaise, paiseToDecimal } from "@/lib/money";
 import { recordAudit } from "@/server/audit";
 import { budgets } from "@/server/db/schema";
@@ -9,6 +9,7 @@ import { UNCATEGORIZED } from "./accounting";
 import { budgetInForce, evaluateBudget } from "./budget";
 import { assertCategoryOwned } from "./categories-service";
 import type { Executor } from "./db-types";
+import { getMonthStartDay } from "./month-start";
 import { summarizeMonth } from "./transactions-service";
 
 // Sets the limit that applies from `fromMonth` onward. Setting it again for the same month replaces it.
@@ -28,11 +29,12 @@ export async function setBudget(
   }
   if (input.categoryId) await assertCategoryOwned(db, userId, input.categoryId);
 
+  const { start, end } = monthRange(input.fromMonth, await getMonthStartDay(db, userId));
   const values = {
     userId,
     categoryId: input.categoryId,
     reason,
-    periodStart: `${input.fromMonth}-01`,
+    periodStart: start,
     limitAmount: paiseToDecimal(input.limitPaise),
     warnAtPercent,
   };
@@ -44,6 +46,19 @@ export async function setBudget(
       set: { limitAmount: values.limitAmount, warnAtPercent, updatedAt: new Date() },
     })
     .returning();
+  // A limit set under another month start day can begin later within this same month. It would
+  // win over the new one, so it goes.
+  await db
+    .delete(budgets)
+    .where(
+      and(
+        eq(budgets.userId, userId),
+        input.categoryId ? eq(budgets.categoryId, input.categoryId) : isNull(budgets.categoryId),
+        sameReason(reason),
+        gt(budgets.periodStart, start),
+        lt(budgets.periodStart, end),
+      ),
+    );
   await recordAudit(db, {
     userId,
     entityType: "budget",
@@ -98,13 +113,17 @@ export async function budgetReasons(db: Executor, userId: string): Promise<(stri
 export async function budgetReport(db: Executor, userId: string, month: string, reasonInput: string | null = null) {
   if (!isValidMonth(month)) throw new DomainError("invalid_month", "Use a month like 2026-10.");
   const reason = cleanReason(reasonInput);
-  const [rows, summary] = await Promise.all([listBudgets(db, userId, reason), summarizeMonth(db, userId, month, reason)]);
+  const [rows, summary, startDay] = await Promise.all([
+    listBudgets(db, userId, reason),
+    summarizeMonth(db, userId, month, reason),
+    getMonthStartDay(db, userId),
+  ]);
 
   const byCategory = new Map<string | null, typeof rows>();
   for (const r of rows) byCategory.set(r.categoryId, [...(byCategory.get(r.categoryId) ?? []), r]);
 
   const evaluate = (categoryId: string | null, spent: number) => {
-    const active = budgetInForce(byCategory.get(categoryId) ?? [], month);
+    const active = budgetInForce(byCategory.get(categoryId) ?? [], month, startDay);
     return active
       ? { categoryId, budgetId: active.id, ...evaluateBudget(decimalToPaise(active.limitAmount), spent, active.warnAtPercent) }
       : null;

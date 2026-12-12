@@ -9,15 +9,15 @@ import { InsightList } from "@/components/insight-list";
 import { MonthNav } from "@/components/month-nav";
 import { TransactionRow } from "@/components/transaction-row";
 import { Card, Definition, EmptyState, PageHeader, SampleBanner, StatTile, TextLink } from "@/components/ui";
-import { addMonths, istDate, isValidMonth } from "@/lib/dates";
+import { addDays, addMonths, istDate, isValidMonth, monthOf, monthRange } from "@/lib/dates";
 import { CAPTURE_LABELS, formatInr, formatInrWhole, formatMonth, formatMonthShort, METHOD_LABELS } from "@/lib/format";
 import type { CaptureMethod, PaymentMethod } from "@/lib/finance-types";
 import { requireUser } from "@/server/auth/dal";
 import { captureCapabilities } from "@/server/capture/capabilities";
 import { listToExplain } from "@/server/explain/service";
 import { db } from "@/server/db/client";
-import { daysInMonth } from "@/server/finance/analytics";
 import { dailyAllowance } from "@/server/finance/daily-allowance-service";
+import { getMonthStartDay } from "@/server/finance/month-start";
 import { lookups, overview } from "@/server/finance/reports-service";
 import { listReasons } from "@/server/finance/transactions-service";
 import { ReasonPicker } from "./reason-picker";
@@ -32,7 +32,8 @@ const SPENDING_DEFINITION =
 export default async function OverviewPage({ searchParams }: PageProps<"/">) {
   const user = await requireUser();
   const today = istDate(new Date());
-  const currentMonth = today.slice(0, 7);
+  const startDay = await getMonthStartDay(db(), user.id);
+  const currentMonth = monthOf(today, startDay);
   const query = await searchParams;
   const requested = z.string().optional().parse(query.month);
   const month = requested && isValidMonth(requested) && requested <= currentMonth ? requested : currentMonth;
@@ -57,10 +58,11 @@ export default async function OverviewPage({ searchParams }: PageProps<"/">) {
   // Links into the transactions list carry the chosen "why" so the list matches what's shown here.
   const whyQuery = reason ? `&why=${encodeURIComponent(reason)}` : "";
   const budgetsHref = `/budgets?why=${encodeURIComponent(why)}`;
-  const monthQuery = `from=${month}-01&to=${month}-${String(daysInMonth(month)).padStart(2, "0")}${whyQuery}`;
+  const range = monthRange(month, startDay);
+  const monthQuery = `from=${range.start}&to=${addDays(range.end, -1)}${whyQuery}`;
 
   const vsPrevious = summary.netSpendPaise - data.previousSameDaysPaise;
-  const prevLabel = formatMonthShort(addMonths(month, -1));
+  const prevLabel = formatMonthShort(addMonths(month, -1), startDay);
   const comparison =
     data.previousSameDaysPaise === 0 && summary.netSpendPaise === 0
       ? null
@@ -73,7 +75,7 @@ export default async function OverviewPage({ searchParams }: PageProps<"/">) {
     <div className="flex flex-col gap-4">
       <PageHeader title="Overview">
         <ReasonPicker month={month} value={why} reasons={whyOptions} />
-        <MonthNav month={month} currentMonth={currentMonth} basePath="/" keep={requestedWhy ? { why: requestedWhy } : {}} />
+        <MonthNav month={month} currentMonth={currentMonth} startDay={startDay} basePath="/" keep={requestedWhy ? { why: requestedWhy } : {}} />
       </PageHeader>
       <SampleBanner count={data.sampleCount} />
       {toExplain.length > 0 && (
@@ -91,7 +93,7 @@ export default async function OverviewPage({ searchParams }: PageProps<"/">) {
 
       <section className="rounded-2xl border border-border bg-surface p-5" aria-labelledby="net-spend-label">
         <div id="net-spend-label" className="text-sm text-muted">
-          Net spending{reason ? ` · ${reason}` : ""} · {formatMonth(month)}
+          Net spending{reason ? ` · ${reason}` : ""} · {formatMonth(month, startDay)}
           {data.isCurrent ? " so far" : ""}
         </div>
         <div className="mt-1 text-5xl font-semibold tracking-tight" data-testid="net-spending">
@@ -151,11 +153,11 @@ export default async function OverviewPage({ searchParams }: PageProps<"/">) {
           <EmptyState>
             {reason ? (
               <>
-                No payments explained with “{reason}” in {formatMonth(month)}. <TextLink href={`/?month=${month}&why=all`}>Show all spending</TextLink>.
+                No payments explained with “{reason}” in {formatMonth(month, startDay)}. <TextLink href={`/?month=${month}&why=all`}>Show all spending</TextLink>.
               </>
             ) : (
               <>
-                No transactions in {formatMonth(month)} yet. You can <TextLink href="/transactions/new">add one manually</TextLink>.
+                No transactions in {formatMonth(month, startDay)} yet. You can <TextLink href="/transactions/new">add one manually</TextLink>.
               </>
             )}
           </EmptyState>
@@ -164,18 +166,18 @@ export default async function OverviewPage({ searchParams }: PageProps<"/">) {
         <>
           <Card title="Spending through the month">
             <LineCompareChart
-              caption={`Cumulative net spending by day: ${formatMonth(month)} compared with ${formatMonth(addMonths(month, -1))}`}
+              caption={`Cumulative net spending by day: ${formatMonth(month, startDay)} compared with ${formatMonth(addMonths(month, -1), startDay)}`}
               xLabels={Array.from({ length: Math.max(data.cumulative.previous.length, data.cumulative.current.length) }, (_, i) => `Day ${i + 1}`)}
               series={[
-                { name: formatMonthShort(month), values: data.cumulative.current, color: "series-1" },
-                { name: formatMonthShort(addMonths(month, -1)), values: data.cumulative.previous, color: "series-compare" },
+                { name: formatMonthShort(month, startDay), values: data.cumulative.current, color: "series-1" },
+                { name: formatMonthShort(addMonths(month, -1), startDay), values: data.cumulative.previous, color: "series-compare" },
               ]}
             />
           </Card>
 
           <Card title="By category" action={<TextLink href="/reports?r=category">Report</TextLink>}>
             <PieChart
-              caption={`Net spending by category in ${formatMonth(month)}`}
+              caption={`Net spending by category in ${formatMonth(month, startDay)}`}
               items={data.byCategory.map((g) => ({
                 key: g.key,
                 label: catName(g.key),
@@ -204,7 +206,7 @@ export default async function OverviewPage({ searchParams }: PageProps<"/">) {
             </Card>
 
             <Card title="Insights">
-              <InsightList result={data.insights} month={month} categoryName={names.categoryName} />
+              <InsightList result={data.insights} month={month} startDay={startDay} categoryName={names.categoryName} />
             </Card>
 
             <Card title="Top merchants" action={<TextLink href="/reports?r=merchant">Report</TextLink>}>
@@ -217,7 +219,7 @@ export default async function OverviewPage({ searchParams }: PageProps<"/">) {
 
             <Card title="By day of the week">
               <ColumnChart
-                caption={`Net spending by weekday in ${formatMonth(month)}`}
+                caption={`Net spending by weekday in ${formatMonth(month, startDay)}`}
                 columns={data.weekdays.map((w) => ({
                   label: w.label,
                   paise: w.totalPaise,

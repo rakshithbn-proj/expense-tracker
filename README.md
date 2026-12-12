@@ -89,7 +89,7 @@ statements can be imported (Milestone 6).
 | `POST /api/transactions` | Manual entry (always recorded as `manual`) |
 | `GET / PATCH / DELETE /api/transactions/:id` | Detail with links; audited correction (`createRule: true` to remember the category); void with `?reason=` |
 | `GET / POST / DELETE /api/transactions/:id/links` | Suggested originals; link `{kind: refund\|reversal\|transfer, targetId}`; unlink |
-| `GET /api/summary?month=YYYY-MM` | Net spending and separate totals (see ADR-0006) |
+| `GET /api/summary?month=YYYY-MM` | Net spending and separate totals (see ADR-0006). A month is named after the calendar month it starts in |
 | `GET / PUT /api/budgets` | Budget usage for a month; set a monthly limit |
 | `GET / POST /api/accounts`, `/api/categories`, `/api/rules` | Lists and creation |
 

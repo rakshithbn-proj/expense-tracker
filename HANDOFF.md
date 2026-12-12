@@ -233,6 +233,11 @@ transactions every time, starting `DAILY_ALLOWANCE_START` (2026-11). Maths in
 `src/lib/daily-allowance.ts`, service `src/server/finance/daily-allowance-service.ts`, UI and
 calculator in `src/app/(app)/daily-allowance-card.tsx`.
 
+**Month start day** (user's request, 2026-12-12): Settings → Spending month sets the day (1–28) on
+which net spending, budgets, the daily allowance and monthly reports reset. Never derive a month
+with `date.slice(0, 7)`; use `monthOf`/`monthRange` with `getMonthStartDay` (ADR-0006 §11).
+Migration `0011`.
+
 ## Open items after the move
 
 - Backups (M8) and the 30-day capture evaluation.

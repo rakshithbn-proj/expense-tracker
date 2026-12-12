@@ -78,6 +78,13 @@
       "when": 1795019028456,
       "tag": "0010_transaction_original_amount",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797092846214,
+      "tag": "0011_month_start_day",
+      "breakpoints": true
     }
   ]
 }

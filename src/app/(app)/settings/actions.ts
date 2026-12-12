@@ -9,6 +9,7 @@ import { db } from "@/server/db/client";
 import { DomainError, NotFoundError } from "@/server/errors";
 import { createAccount, updateAccount } from "@/server/finance/accounts-service";
 import { createCategory, updateCategory } from "@/server/finance/categories-service";
+import { setMonthStartDay } from "@/server/finance/month-start";
 import { setRuleActive, setRuleReason } from "@/server/finance/rules-service";
 import { env, sheetsConfig } from "@/server/env";
 import { updateExplainSettings } from "@/server/explain/service";
@@ -20,6 +21,15 @@ const done = (message: string) => {
   revalidatePath("/", "layout");
   return message;
 };
+
+export async function setMonthStartDayAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const user = await requireUser();
+  return runAction(async () => {
+    const day = Number(formString(fd, "monthStartDay"));
+    await setMonthStartDay(db(), user.id, day);
+    return done(day === 1 ? "Saved. Months follow the calendar." : `Saved. Each month now starts on day ${day}.`);
+  });
+}
 
 export async function addAccountAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
   const user = await requireUser();

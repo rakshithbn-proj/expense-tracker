@@ -6,13 +6,14 @@ import { InsightList } from "@/components/insight-list";
 import { NavSelect } from "@/components/nav-select";
 import { TransactionRow } from "@/components/transaction-row";
 import { Card, Definition, EmptyState, PageHeader, SampleBanner, TextLink } from "@/components/ui";
-import { addDays, addMonths, daysBetween, istDate, isValidDate } from "@/lib/dates";
+import { addDays, addMonths, daysBetween, istDate, isValidDate, monthOf, monthRange } from "@/lib/dates";
 import { CAPTURE_LABELS, formatDate, formatDayShort, formatInr, formatMonth, formatMonthShort, METHOD_LABELS } from "@/lib/format";
 import type { CaptureMethod, PaymentMethod } from "@/lib/finance-types";
 import { requireUser } from "@/server/auth/dal";
 import { db } from "@/server/db/client";
 import { channelOf, groupSpending, totalSpending, weekdayPattern } from "@/server/finance/analytics";
 import { budgetReport } from "@/server/finance/budgets-service";
+import { getMonthStartDay } from "@/server/finance/month-start";
 import { lookups, reports } from "@/server/finance/reports-service";
 import { listTransactions } from "@/server/finance/transactions-service";
 
@@ -97,11 +98,13 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
   const user = await requireUser();
   const sp = await searchParams;
   const today = istDate(new Date());
-  const thisMonth = today.slice(0, 7);
+  const startDay = await getMonthStartDay(db(), user.id);
+  const thisMonth = monthOf(today, startDay);
+  const startOf = (month: string) => monthRange(month, startDay).start;
   const str = (v: unknown) => (typeof v === "string" ? v : undefined);
 
   const report: ReportKey = REPORTS.some(([k]) => k === str(sp.r)) ? (str(sp.r) as ReportKey) : "category";
-  let from = str(sp.from) && isValidDate(str(sp.from)!) ? str(sp.from)! : `${thisMonth}-01`;
+  let from = str(sp.from) && isValidDate(str(sp.from)!) ? str(sp.from)! : startOf(thisMonth);
   let to = str(sp.to) && isValidDate(str(sp.to)!) ? str(sp.to)! : today;
   if (to < from) [from, to] = [to, from];
   if (daysBetween(from, to) > 366) from = addDays(to, -366);
@@ -114,12 +117,12 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
 
   const lastMonth = addMonths(thisMonth, -1);
   const presets: [string, string, string][] = [
-    ["This month", `${thisMonth}-01`, today],
-    ["Last month", `${lastMonth}-01`, addDays(`${thisMonth}-01`, -1)],
-    ["Last 3 months", `${addMonths(thisMonth, -2)}-01`, today],
+    ["This month", startOf(thisMonth), today],
+    ["Last month", startOf(lastMonth), addDays(startOf(thisMonth), -1)],
+    ["Last 3 months", startOf(addMonths(thisMonth, -2)), today],
     ["This year", `${today.slice(0, 4)}-01-01`, today],
   ];
-  const sixMonths = `${formatMonthShort(data.monthly[0].month)} – ${formatMonthShort(data.monthly[5].month)}`;
+  const sixMonths = `${formatMonthShort(data.monthly[0].month, startDay)} – ${formatMonthShort(data.monthly[5].month, startDay)}`;
 
   let body: ReactNode;
   switch (report) {
@@ -148,7 +151,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
       body = (
         <>
           <Card title={`Net spending by month · ${sixMonths}`}>
-            <ColumnChart caption="Net spending for each of the last six months" columns={data.monthly.map((m) => ({ label: formatMonthShort(m.month), paise: m.netSpendPaise }))} />
+            <ColumnChart caption="Net spending for each of the last six months" columns={data.monthly.map((m) => ({ label: formatMonthShort(m.month, startDay), paise: m.netSpendPaise }))} />
             <Definition>{NET_SPENDING} The six months end with the month of the range end date.</Definition>
           </Card>
           <Card title="By category and month">
@@ -156,7 +159,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
               <EmptyState>No spending in these months.</EmptyState>
             ) : (
               <Table
-                head={["Category", ...data.monthly.map((m) => formatMonthShort(m.month))]}
+                head={["Category", ...data.monthly.map((m) => formatMonthShort(m.month, startDay))]}
                 rows={catIds.map((c) => [catName(c), ...data.monthly.map((m) => (m.byCategory[c] ? formatInr(m.byCategory[c]) : "—"))])}
                 foot={["Net spending", ...data.monthly.map((m) => formatInr(m.netSpendPaise))]}
               />
@@ -296,7 +299,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
       const current = reportsByMonth[reportsByMonth.length - 1];
       body = (
         <>
-          <Card title={`Budget usage (all spending) · ${formatMonth(current.month)}`} action={<TextLink href="/budgets">Manage budgets</TextLink>}>
+          <Card title={`Budget usage (all spending) · ${formatMonth(current.month, startDay)}`} action={<TextLink href="/budgets">Manage budgets</TextLink>}>
             {!current.overall && current.categories.length === 0 ? (
               <EmptyState>
                 No budgets in force this month. <TextLink href="/budgets">Set one</TextLink>.
@@ -315,7 +318,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
             <Table
               head={["Month", "Net spending", "Budget", "Used"]}
               rows={reportsByMonth.map((r, i) => [
-                formatMonth(r.month),
+                formatMonth(r.month, startDay),
                 formatInr(data.monthly[i].netSpendPaise),
                 r.overall ? formatInr(r.overall.limitPaise) : "—",
                 r.overall ? `${r.overall.percentUsed}%` : "—",
@@ -334,7 +337,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
             rows={data.monthly.map((m) => {
               const net = m.incomePaise - m.netSpendPaise - m.investmentPaise - m.cashWithdrawalPaise;
               return [
-                formatMonth(m.month),
+                formatMonth(m.month, startDay),
                 formatInr(m.incomePaise),
                 formatInr(m.netSpendPaise),
                 formatInr(m.investmentPaise),
@@ -348,7 +351,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
           />
           <Table
             head={["Month", "Own-account transfers", "Card bills paid"]}
-            rows={data.monthly.map((m) => [formatMonth(m.month), formatInr(m.internalTransferOutPaise), formatInr(m.cardSettlementPaidPaise)])}
+            rows={data.monthly.map((m) => [formatMonth(m.month, startDay), formatInr(m.internalTransferOutPaise), formatInr(m.cardSettlementPaidPaise)])}
           />
           <Definition>
             Net = income − net spending − investments − cash withdrawals. Transfers between your own accounts and card bill payments only move money
@@ -363,7 +366,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
       body = (
         <>
           <Card title={`Investment outflows by month · ${sixMonths}`}>
-            <ColumnChart caption="Investment contributions per month" columns={data.monthly.map((m) => ({ label: formatMonthShort(m.month), paise: m.investmentPaise }))} />
+            <ColumnChart caption="Investment contributions per month" columns={data.monthly.map((m) => ({ label: formatMonthShort(m.month, startDay), paise: m.investmentPaise }))} />
             <Definition>Transactions of type “Investment” (SIPs, mutual funds, stocks). They are tracked separately and never counted as lifestyle spending.</Definition>
           </Card>
           <Card title={`Investments · ${rangeLabel}`}>
@@ -447,8 +450,8 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
       break;
     case "insights":
       body = (
-        <Card title={`Unusual spending · ${formatMonth(to.slice(0, 7))}`}>
-          <InsightList result={data.insights} month={to.slice(0, 7)} categoryName={names.categoryName} />
+        <Card title={`Unusual spending · ${formatMonth(monthOf(to, startDay), startDay)}`}>
+          <InsightList result={data.insights} month={monthOf(to, startDay)} startDay={startDay} categoryName={names.categoryName} />
           <Definition>
             Compares net spending in days 1–N of the month with the average of the same days in each of the previous three months, overall and per
             category. Only differences of at least 25% and ₹500 are shown, and nothing is shown without three months of history.

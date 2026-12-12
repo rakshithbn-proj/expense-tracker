@@ -14,10 +14,6 @@ export function istDate(instant: Date): string {
   return dateFmt.format(instant);
 }
 
-export function istMonth(instant: Date): string {
-  return istDate(instant).slice(0, 7);
-}
-
 const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const MONTH_RE = /^(\d{4})-(\d{2})$/;
 
@@ -33,10 +29,27 @@ export function isValidMonth(value: string): boolean {
   return !!m && Number(m[2]) >= 1 && Number(m[2]) <= 12;
 }
 
+// Spending months. The user chooses the day a month starts on (1–28, so that every calendar month
+// has it). A month is named after the calendar month it starts in: with start day 25, "2026-11"
+// is 25 Nov to 24 Dec. It therefore always has as many days as that calendar month.
+export const MAX_MONTH_START_DAY = 28;
+
 // Half-open range [start, end) of calendar dates for a month.
-export function monthRange(month: string): { start: string; end: string } {
+export function monthRange(month: string, startDay = 1): { start: string; end: string } {
   if (!isValidMonth(month)) throw new Error(`Invalid month: ${month}`);
-  return { start: `${month}-01`, end: `${addMonths(month, 1)}-01` };
+  const dd = String(startDay).padStart(2, "0");
+  return { start: `${month}-${dd}`, end: `${addMonths(month, 1)}-${dd}` };
+}
+
+// A date's position in its spending month, written as "<month>-<day of that month>": with start
+// day 25, 25 Nov is "2026-11-01" and 24 Dec is "2026-11-30".
+export function toMonthDate(date: string, startDay: number): string {
+  return addDays(date, 1 - startDay);
+}
+
+// The spending month a calendar date falls in.
+export function monthOf(date: string, startDay: number): string {
+  return toMonthDate(date, startDay).slice(0, 7);
 }
 
 export function addMonths(month: string, delta: number): string {

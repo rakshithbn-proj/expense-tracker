@@ -1,5 +1,6 @@
 // Display formatting shared by server and client components.
 import type { CaptureMethod, PaymentMethod, TransactionStatus, TransactionType } from "./finance-types";
+import { addDays, monthRange } from "./dates";
 import { formatInr } from "./money";
 
 export { formatInr };
@@ -34,8 +35,22 @@ const timeFmt = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyl
 export const formatDate = (date: string) => dayFmt.format(new Date(`${date}T00:00:00Z`));
 export const formatDayShort = (date: string) => dayShortFmt.format(new Date(`${date}T00:00:00Z`));
 export const formatDayHeading = (date: string) => weekdayFmt.format(new Date(`${date}T00:00:00Z`));
-export const formatMonth = (month: string) => monthFmt.format(new Date(`${month}-01T00:00:00Z`));
-export const formatMonthShort = (month: string) => monthShortFmt.format(new Date(`${month}-01T00:00:00Z`));
+
+// "November 2026", or "25 Nov – 24 Dec 2026" when months don't start on the 1st.
+export function formatMonth(month: string, startDay: number): string {
+  if (startDay === 1) return monthFmt.format(new Date(`${month}-01T00:00:00Z`));
+  const { start, end } = monthRange(month, startDay);
+  const last = addDays(end, -1);
+  return `${start.slice(0, 4) === last.slice(0, 4) ? formatDayShort(start) : formatDate(start)} – ${formatDate(last)}`;
+}
+
+// "Nov", or "Nov–Dec" when months don't start on the 1st.
+export function formatMonthShort(month: string, startDay: number): string {
+  const { start, end } = monthRange(month, startDay);
+  const name = (date: string) => monthShortFmt.format(new Date(`${date}T00:00:00Z`));
+  return startDay === 1 ? name(start) : `${name(start)}–${name(end)}`;
+}
+
 export const formatDateTime = (iso: string) => timeFmt.format(new Date(iso));
 
 export const TYPE_LABELS: Record<TransactionType, string> = {

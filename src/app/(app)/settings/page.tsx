@@ -3,11 +3,13 @@ import { Badge, buttonClass, Card, Definition, EmptyState, inputClass, PageHeade
 import { ACCOUNT_TYPES } from "@/lib/finance-types";
 import { requireUser } from "@/server/auth/dal";
 import { db } from "@/server/db/client";
+import { getMonthStartDay } from "@/server/finance/month-start";
 import { lookups } from "@/server/finance/reports-service";
 import { listRules } from "@/server/finance/rules-service";
 import { listReasons } from "@/server/finance/transactions-service";
 import { listDeviceKeys } from "@/server/ingestion/shortcut/keys";
-import { formatDateTime } from "@/lib/format";
+import { istDate, MAX_MONTH_START_DAY, monthOf } from "@/lib/dates";
+import { formatDateTime, formatMonth } from "@/lib/format";
 import { sheetsConfig } from "@/server/env";
 import { getSheetsConnection } from "@/server/sheets/service";
 import { getExplainSettings, parseSlotTimes, formatSlotTimes } from "@/server/explain/service";
@@ -21,6 +23,7 @@ import {
   syncSheetsNowAction,
   updateExplainSettingsAction,
   toggleAccountAction,
+  setMonthStartDayAction,
   setRuleReasonAction,
   toggleRuleAction,
   updateCategoryAction,
@@ -78,12 +81,13 @@ function isSheetsConfigured() {
 export default async function SettingsPage({ searchParams }: PageProps<"/settings">) {
   const user = await requireUser();
   const notice = (await searchParams).sheets;
-  const [names, rules, reasons, keys, sheets] = await Promise.all([
+  const [names, rules, reasons, keys, sheets, startDay] = await Promise.all([
     lookups(db(), user.id),
     listRules(db(), user.id),
     listReasons(db(), user.id),
     listDeviceKeys(db(), user.id),
     getSheetsConnection(db(), user.id),
+    getMonthStartDay(db(), user.id),
   ]);
   const explain = await getExplainSettings(db(), user.id);
   const sheetsConnected = sheets?.status === "connected";
@@ -91,6 +95,23 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
   return (
     <div className="flex flex-col gap-4">
       <PageHeader title="Settings" />
+
+      <Card title="Spending month">
+        <ActionForm action={setMonthStartDayAction} submitLabel="Save" buttonClassName={buttonClass} className="flex flex-wrap items-end gap-3" testId="month-start-form">
+          <label className={`${label} min-w-40 flex-1`}>
+            Month starts on day
+            <input key={startDay} name="monthStartDay" type="number" min={1} max={MAX_MONTH_START_DAY} required defaultValue={startDay} className={inputClass} />
+          </label>
+        </ActionForm>
+        <p className="mt-2 text-sm" data-testid="current-month">
+          Current month: {formatMonth(monthOf(istDate(new Date()), startDay), startDay)}
+        </p>
+        <Definition>
+          Net spending, budgets, the daily allowance and monthly reports all reset on this day, for example your salary day. Use 1 for calendar
+          months. Days 29–31 aren&apos;t offered because some months don&apos;t have them. Changing it re-divides past months too; no transaction is
+          changed.
+        </Definition>
+      </Card>
 
       <Card title="Accounts and cards">
         {names.accounts.length === 0 ? (

@@ -16,6 +16,7 @@ const t = (o: Partial<AnalyzedTx> & { date: string; effectPaise: number }): Anal
   const amountPaise = o.amountPaise ?? Math.abs(o.effectPaise);
   return {
     id: `t${++n}`,
+    monthDate: o.date,
     merchant: "Shop",
     merchantKey: "SHOP",
     accountId: "acc",

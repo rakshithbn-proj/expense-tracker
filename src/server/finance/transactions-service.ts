@@ -21,6 +21,7 @@ import { DomainError, NotFoundError } from "@/server/errors";
 import { summarize, type LedgerTransaction, type ParentInfo, type PeriodSummary } from "./accounting";
 import { assertCategoryOwned, getSystemCategoryId } from "./categories-service";
 import type { Executor } from "./db-types";
+import { getMonthStartDay } from "./month-start";
 import {
   findTransferCounterpart,
   pickConfident,
@@ -934,6 +935,6 @@ export async function summarizeRange(
 }
 
 export async function summarizeMonth(db: Executor, userId: string, month: string, reason: string | null = null) {
-  const { start, end } = monthRange(month);
+  const { start, end } = monthRange(month, await getMonthStartDay(db, userId));
   return summarizeRange(db, userId, { start, endExclusive: end }, reason);
 }

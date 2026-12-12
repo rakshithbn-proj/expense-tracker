@@ -1,10 +1,11 @@
 import "server-only";
 import { and, count, eq, gte, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
-import { addDays, istDate, istMonth } from "@/lib/dates";
+import { addDays, istDate, monthOf } from "@/lib/dates";
 import { formatDate, formatInr, formatMonth } from "@/lib/format";
 import type { Database } from "@/server/db/client";
 import { gmailConnections, sheetsConnections, sourceHealth, transactionSources, transactions, users } from "@/server/db/schema";
 import { budgetReasons, budgetReport } from "@/server/finance/budgets-service";
+import { getMonthStartDay } from "@/server/finance/month-start";
 import { lookups } from "@/server/finance/reports-service";
 import { summarizeRange } from "@/server/finance/transactions-service";
 import { getExplainSettings, listToExplain } from "@/server/explain/service";
@@ -163,7 +164,8 @@ async function explainRule(db: Database, userId: string, now: Date): Promise<Des
 }
 
 async function budgetRules(db: Database, userId: string, now: Date): Promise<DesiredNotification[]> {
-  const month = istMonth(now);
+  const startDay = await getMonthStartDay(db, userId);
+  const month = monthOf(istDate(now), startDay);
   const [reasons, names] = await Promise.all([budgetReasons(db, userId), lookups(db, userId)]);
   // Each "why" has its own budgets (null = all spending).
   const reports = await Promise.all(reasons.map((r) => budgetReport(db, userId, month, r)));
@@ -182,7 +184,7 @@ async function budgetRules(db: Database, userId: string, now: Date): Promise<Des
         kind: "budget" as const,
         severity: "warning" as const,
         title: b.state === "exceeded" ? `${label} exceeded` : `${label} at ${b.percentUsed}%`,
-        body: `${formatInr(Math.max(0, b.spentPaise))} of ${formatInr(b.limitPaise)} spent in ${formatMonth(month)}${
+        body: `${formatInr(Math.max(0, b.spentPaise))} of ${formatInr(b.limitPaise)} spent in ${formatMonth(month, startDay)}${
           b.state === "exceeded" ? `, ${formatInr(-b.remainingPaise)} over.` : `; ${formatInr(b.remainingPaise)} left.`
         }`,
         href: `/budgets?why=${encodeURIComponent(b.reason ?? "all")}`,

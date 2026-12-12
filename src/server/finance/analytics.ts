@@ -1,12 +1,13 @@
 // Pure breakdowns built on the accounting rules. Every value here is derived from
 // spendingEffect(), so reports always agree with the summary totals.
-import { addMonths, daysBetween } from "@/lib/dates";
+import { addMonths, daysBetween, monthRange } from "@/lib/dates";
 import type { CaptureMethod, Direction, PaymentMethod, TransactionStatus, TransactionType } from "@/lib/finance-types";
 import type { LedgerTransaction } from "./accounting";
 
 export type AnalyzedTx = {
   id: string;
   date: string;
+  monthDate: string; // toMonthDate(date): which spending month it is in, and which day of it
   merchant: string | null; // display name
   merchantKey: string | null; // normalized, for grouping
   accountId: string | null;
@@ -54,8 +55,8 @@ export function daysInMonth(month: string): number {
 export function cumulativeByDay(items: AnalyzedTx[], month: string, days = daysInMonth(month)): number[] {
   const daily = new Array<number>(days).fill(0);
   for (const t of items) {
-    if (!t.date.startsWith(month)) continue;
-    const day = Number(t.date.slice(8, 10));
+    if (!t.monthDate.startsWith(month)) continue;
+    const day = Number(t.monthDate.slice(8, 10));
     if (day <= days) daily[day - 1] += t.effectPaise;
   }
   let running = 0;
@@ -123,7 +124,7 @@ export function detectRecurring(items: AnalyzedTx[], monthsChecked: number): Rec
   for (const [merchantKey, txs] of byMerchant) {
     const typical = median(txs.map((t) => t.amountPaise));
     const similar = txs.filter((t) => Math.abs(t.amountPaise - typical) <= typical * 0.15);
-    const months = new Set(similar.map((t) => t.date.slice(0, 7)));
+    const months = new Set(similar.map((t) => t.monthDate.slice(0, 7)));
     if (months.size < 3 || txs.length / months.size > 1.5) continue;
     const last = similar.reduce((a, b) => (a.date > b.date ? a : b));
     out.push({
@@ -169,14 +170,14 @@ export function unusualSpending(
   month: string,
   throughDay: number,
   earliestTransactionDate: string | null,
+  startDay = 1,
 ): InsightResult {
   const comparisonMonths = [1, 2, 3].map((n) => addMonths(month, -n)).reverse();
-  if (!earliestTransactionDate || earliestTransactionDate > `${comparisonMonths[0]}-01`) {
-    return { status: "insufficient_history", requiredFrom: `${comparisonMonths[0]}-01` };
-  }
+  const requiredFrom = monthRange(comparisonMonths[0], startDay).start;
+  if (!earliestTransactionDate || earliestTransactionDate > requiredFrom) return { status: "insufficient_history", requiredFrom };
 
   const inWindow = (t: AnalyzedTx, m: string) =>
-    t.date.startsWith(m) && Number(t.date.slice(8, 10)) <= Math.min(throughDay, daysInMonth(m));
+    t.monthDate.startsWith(m) && Number(t.monthDate.slice(8, 10)) <= Math.min(throughDay, daysInMonth(m));
   const sumBy = (m: string) => {
     const map = new Map<string | null | typeof OVERALL, number>();
     for (const t of items) {
@@ -230,13 +231,18 @@ export type BudgetSuggestion = {
 };
 
 // Average net spending over the three complete months before `month`, rounded up to ₹500.
-export function suggestBudgets(items: AnalyzedTx[], month: string, earliestTransactionDate: string | null): BudgetSuggestion[] | null {
+export function suggestBudgets(
+  items: AnalyzedTx[],
+  month: string,
+  earliestTransactionDate: string | null,
+  startDay = 1,
+): BudgetSuggestion[] | null {
   const months = [1, 2, 3].map((n) => addMonths(month, -n)).reverse();
-  if (!earliestTransactionDate || earliestTransactionDate > `${months[0]}-01`) return null;
+  if (!earliestTransactionDate || earliestTransactionDate > monthRange(months[0], startDay).start) return null;
 
   const totals = new Map<string | null | typeof OVERALL, number>();
   for (const t of items) {
-    if (t.effectPaise === 0 || !months.includes(t.date.slice(0, 7))) continue;
+    if (t.effectPaise === 0 || !months.includes(t.monthDate.slice(0, 7))) continue;
     totals.set(t.effectCategoryId, (totals.get(t.effectCategoryId) ?? 0) + t.effectPaise);
     totals.set(OVERALL, (totals.get(OVERALL) ?? 0) + t.effectPaise);
   }

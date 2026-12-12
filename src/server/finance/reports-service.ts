@@ -1,6 +1,6 @@
 import "server-only";
 import { and, asc, desc, eq, gte, inArray, isNull, lt, min, or, sql, type SQL } from "drizzle-orm";
-import { addMonths, istDate, monthRange } from "@/lib/dates";
+import { addDays, addMonths, istDate, monthOf, monthRange, toMonthDate } from "@/lib/dates";
 import { decimalToPaise } from "@/lib/money";
 import { categories, financialAccounts, transactions } from "@/server/db/schema";
 import { spendingEffect, summarize, type LedgerTransaction, type ParentInfo } from "./accounting";
@@ -16,6 +16,7 @@ import {
 } from "./analytics";
 import { budgetReport } from "./budgets-service";
 import type { Executor } from "./db-types";
+import { getMonthStartDay } from "./month-start";
 import { effectiveReason, toDto } from "./transactions-service";
 
 type Range = { start: string; endExclusive: string };
@@ -25,6 +26,7 @@ export type Analyzed = { items: AnalyzedTx[]; parents: Map<string, ParentInfo> }
 // Loads every non-voided transaction in the range with its spending effect attached.
 // `parents` holds the category of every refunded/reversed original, wherever its date falls.
 export async function loadAnalyzed(db: Executor, userId: string, range: Range): Promise<Analyzed> {
+  const startDay = await getMonthStartDay(db, userId);
   const rows = await db
     .select()
     .from(transactions)
@@ -68,6 +70,7 @@ export async function loadAnalyzed(db: Executor, userId: string, range: Range): 
     return {
       id: r.id,
       date: r.transactionDate,
+      monthDate: toMonthDate(r.transactionDate, startDay),
       merchant: r.merchantName ?? r.originalDescription,
       merchantKey: r.merchantNormalized,
       accountId: r.financialAccountId,
@@ -93,7 +96,7 @@ export async function loadAnalyzed(db: Executor, userId: string, range: Range): 
 export function summarizeMonths({ items, parents }: Analyzed, months: string[]) {
   return months.map((month) => ({
     month,
-    ...summarize(items.filter((t) => t.date.startsWith(month)).map((t) => t.ledger), parents),
+    ...summarize(items.filter((t) => t.monthDate.startsWith(month)).map((t) => t.ledger), parents),
   }));
 }
 
@@ -126,10 +129,11 @@ export async function lookups(db: Executor, userId: string) {
 // payments explained with that "why" (null means everything), budgets included: each "why"
 // has its own limits.
 export async function overview(db: Executor, userId: string, month: string, today = istDate(new Date()), reason: string | null = null) {
-  const { start, end } = monthRange(month);
-  const historyStart = `${addMonths(month, -3)}-01`;
-  const isCurrent = today.startsWith(month);
-  const throughDay = isCurrent ? Number(today.slice(8, 10)) : daysInMonth(month);
+  const startDay = await getMonthStartDay(db, userId);
+  const { start, end } = monthRange(month, startDay);
+  const historyStart = monthRange(addMonths(month, -3), startDay).start;
+  const isCurrent = monthOf(today, startDay) === month;
+  const throughDay = isCurrent ? dayOfMonth(today, startDay) : daysInMonth(month);
   const previousMonth = addMonths(month, -1);
   const mine = (...extra: SQL[]) =>
     and(eq(transactions.userId, userId), isNull(transactions.voidedAt), ...(reason === null ? [] : [sql`${effectiveReason} = ${reason}`]), ...extra);
@@ -175,16 +179,19 @@ export async function overview(db: Executor, userId: string, month: string, toda
     topMerchants: groupSpending(current, (t) => t.merchantKey, "Unknown merchant").slice(0, 5),
     merchantDisplay: new Map(current.filter((t) => t.merchantKey).map((t) => [t.merchantKey!, t.merchant ?? t.merchantKey!])),
     byPaymentMethod: groupSpending(current, (t) => t.paymentMethod),
-    weekdays: weekdayPattern(current, start, isCurrent ? today : `${month}-${String(daysInMonth(month)).padStart(2, "0")}`),
+    weekdays: weekdayPattern(current, start, isCurrent ? today : addDays(end, -1)),
     recent: recentRows.map(toDto),
     refundsAndReversals: refundsAndReversals.map(toDto),
     needsReviewCount: reviewRows.length,
     sampleCount: current.filter((t) => t.isSample).length,
     captureMethods: countBy(current, (t) => t.captureMethod),
     budgets,
-    insights: unusualSpending(history.items, month, throughDay, earliest),
+    insights: unusualSpending(history.items, month, throughDay, earliest, startDay),
   };
 }
+
+// Which day of its spending month a date is (1 = the month's first day).
+const dayOfMonth = (date: string, startDay: number) => Number(toMonthDate(date, startDay).slice(8, 10));
 
 function countBy<T>(items: T[], keyOf: (t: T) => string): Record<string, number> {
   const out: Record<string, number> = {};
@@ -195,35 +202,37 @@ function countBy<T>(items: T[], keyOf: (t: T) => string): Record<string, number>
 // Suggested limits from the three complete months before `month`, for one "why" (null = all
 // spending). Never saved automatically.
 export async function budgetSuggestions(db: Executor, userId: string, month: string, reason: string | null = null) {
+  const startDay = await getMonthStartDay(db, userId);
   const [history, earliest] = await Promise.all([
-    loadAnalyzed(db, userId, { start: `${addMonths(month, -3)}-01`, endExclusive: `${month}-01` }),
+    loadAnalyzed(db, userId, { start: monthRange(addMonths(month, -3), startDay).start, endExclusive: monthRange(month, startDay).start }),
     earliestTransactionDate(db, userId),
   ]);
   const items = reason === null ? history.items : history.items.filter((t) => t.reason === reason);
-  return suggestBudgets(items, month, earliest);
+  return suggestBudgets(items, month, earliest, startDay);
 }
 
 // Data for the reports page over an arbitrary date range, plus six months of history.
 export async function reports(db: Executor, userId: string, range: { from: string; to: string }, today = istDate(new Date())) {
   const toExclusive = new Date(Date.parse(`${range.to}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
-  const lastMonth = range.to.slice(0, 7);
+  const startDay = await getMonthStartDay(db, userId);
+  const lastMonth = monthOf(range.to, startDay);
   const months = Array.from({ length: 6 }, (_, i) => addMonths(lastMonth, i - 5));
-  const historyStart = `${months[0]}-01`;
+  const historyStart = monthRange(months[0], startDay).start;
 
   const [inRange, history, earliest] = await Promise.all([
     loadAnalyzed(db, userId, { start: range.from, endExclusive: toExclusive }),
-    loadAnalyzed(db, userId, { start: historyStart < range.from ? historyStart : range.from, endExclusive: monthRange(lastMonth).end }),
+    loadAnalyzed(db, userId, { start: historyStart < range.from ? historyStart : range.from, endExclusive: monthRange(lastMonth, startDay).end }),
     earliestTransactionDate(db, userId),
   ]);
-  const isCurrent = today.startsWith(lastMonth);
+  const isCurrent = monthOf(today, startDay) === lastMonth;
 
   return {
     range,
     items: inRange.items,
     monthly: summarizeMonths(history, months),
     recurring: detectRecurring(history.items.filter((t) => t.date >= historyStart), months.length),
-    insights: unusualSpending(history.items, lastMonth, isCurrent ? Number(today.slice(8, 10)) : daysInMonth(lastMonth), earliest),
-    budgetSuggestions: suggestBudgets(history.items, lastMonth, earliest),
+    insights: unusualSpending(history.items, lastMonth, isCurrent ? dayOfMonth(today, startDay) : daysInMonth(lastMonth), earliest, startDay),
+    budgetSuggestions: suggestBudgets(history.items, lastMonth, earliest, startDay),
     earliest,
   };
 }

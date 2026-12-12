@@ -3,13 +3,10 @@
 import { useState } from "react";
 import { inputClass } from "@/components/ui";
 import { projectCap, type AllowanceToday } from "@/lib/daily-allowance";
-import { formatInrWhole } from "@/lib/format";
+import { formatInrWhole, formatMonth } from "@/lib/format";
 import { MoneyParseError, parseAmountToPaise } from "@/lib/money";
 
-export type AllowanceView = { label: string; startMonth: string; today: AllowanceToday };
-
-const monthName = (month: string) =>
-  new Date(`${month}-01T00:00:00Z`).toLocaleString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
+export type AllowanceView = { label: string; startMonth: string; startDay: number; today: AllowanceToday };
 
 // Today's allowance for the chosen why's total budget, plus a "what if I spend this?" calculator.
 export function DailyAllowanceCard({ allowance }: { allowance: AllowanceView }) {
@@ -123,7 +120,7 @@ function Calculator({ allowance: chosen }: { allowance: AllowanceView }) {
           </span>
         )}
       </div>
-      <p className="mt-2 text-xs text-muted">Counting from {monthName(chosen.startMonth)}.</p>
+      <p className="mt-2 text-xs text-muted">Counting from {formatMonth(chosen.startMonth, chosen.startDay)}.</p>
     </div>
   );
 }

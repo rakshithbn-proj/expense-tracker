@@ -3,7 +3,7 @@ import type { InsightResult } from "@/server/finance/analytics";
 import { EmptyState } from "./ui";
 
 // Each insight states the figures and the comparison period it is based on.
-export function InsightList({ result, month, categoryName }: { result: InsightResult; month: string; categoryName: Map<string, string> }) {
+export function InsightList({ result, month, startDay, categoryName }: { result: InsightResult; month: string; startDay: number; categoryName: Map<string, string> }) {
   if (result.status === "insufficient_history") {
     return (
       <EmptyState>
@@ -16,11 +16,11 @@ export function InsightList({ result, month, categoryName }: { result: InsightRe
     return (
       <EmptyState>
         Nothing unusual: no category is at least 25% and ₹500 away from its average for days 1–{result.throughDay} of{" "}
-        {result.comparisonMonths.map(formatMonthShort).join(", ")}.
+        {result.comparisonMonths.map((m) => formatMonthShort(m, startDay)).join(", ")}.
       </EmptyState>
     );
   }
-  const months = result.comparisonMonths.map(formatMonthShort).join(", ");
+  const months = result.comparisonMonths.map((m) => formatMonthShort(m, startDay)).join(", ");
   return (
     <ul className="flex flex-col gap-3">
       {result.insights.map((i) => {
@@ -30,7 +30,7 @@ export function InsightList({ result, month, categoryName }: { result: InsightRe
         return (
           <li key={`${i.scope}-${i.categoryId}`} className="text-sm">
             <span aria-hidden className="mr-1.5">{higher ? "▲" : "▼"}</span>
-            <strong>{name}</strong> is {change}: {formatInr(i.currentPaise)} in days 1–{i.throughDay} of {formatMonthShort(month)}, against an average of{" "}
+            <strong>{name}</strong> is {change}: {formatInr(i.currentPaise)} in days 1–{i.throughDay} of {formatMonthShort(month, startDay)}, against an average of{" "}
             {formatInr(i.averagePaise)} for the same days of {months}.
           </li>
         );

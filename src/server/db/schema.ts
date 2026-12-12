@@ -40,8 +40,10 @@ export const users = pgTable("users", {
   email: text("email").notNull().unique(),
   passwordHash: text("password_hash").notNull(),
   lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
+  // The day of the month on which spending months (totals, budgets, daily allowance) start.
+  monthStartDay: integer("month_start_day").notNull().default(1),
   ...timestamps,
-});
+}, (t) => [check("users_month_start_day", sql`${t.monthStartDay} between 1 and 28`)]);
 
 // Only a SHA-256 hash of the session token is stored; the raw token lives in the cookie.
 export const sessions = pgTable(
@@ -357,8 +359,8 @@ export const sourceHealth = pgTable(
   (t) => [uniqueIndex("source_health_user_source_uq").on(t.userId, t.sourceType, t.sourceName)],
 );
 
-// A budget row applies from its period_start month onward, until a later row for the same
-// category replaces it. category_id null means the overall monthly budget.
+// A budget row applies from the month containing period_start onward, until a later row for the
+// same category replaces it. period_start is the first day of a spending month (users.month_start_day). category_id null means the overall monthly budget.
 export const budgets = pgTable(
   "budgets",
   {
@@ -379,7 +381,6 @@ export const budgets = pgTable(
   (t) => [
     unique("budgets_user_category_reason_period_uq").on(t.userId, t.categoryId, t.reason, t.periodStart).nullsNotDistinct(),
     check("budgets_limit_positive", sql`${t.limitAmount} > 0`),
-    check("budgets_period_start_first_of_month", sql`extract(day from ${t.periodStart}) = 1`),
     check("budgets_warn_percent", sql`${t.warnAtPercent} between 1 and 100`),
   ],
 );
