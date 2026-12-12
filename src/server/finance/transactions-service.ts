@@ -1,6 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { and, asc, count, desc, eq, gte, ilike, inArray, isNull, lt, lte, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, lte, ne, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { monthRange, addDays, isValidDate } from "@/lib/dates";
 import {
@@ -374,6 +374,7 @@ export const listFilterSchema = z.object({
   maxAmountPaise: z.coerce.number().int().nonnegative().optional(),
   needsReview: bool,
   includeVoided: bool,
+  onlyVoided: bool,
   sort: z.enum(["date", "amount"]).default("date"),
   order: z.enum(["asc", "desc"]).default("desc"),
   page: z.coerce.number().int().min(1).max(10_000).default(1),
@@ -385,7 +386,8 @@ const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 
 function filterCondition(userId: string, f: z.output<typeof listFilterSchema>) {
   const where: SQL[] = [eq(transactions.userId, userId)];
-  if (!f.includeVoided) where.push(isNull(transactions.voidedAt));
+  if (f.onlyVoided) where.push(isNotNull(transactions.voidedAt));
+  else if (!f.includeVoided) where.push(isNull(transactions.voidedAt));
   if (f.q) {
     const pattern = `%${escapeLike(f.q)}%`;
     where.push(or(ilike(transactions.merchantName, pattern), ilike(transactions.originalDescription, pattern))!);
@@ -630,6 +632,22 @@ export async function voidTransaction(db: Database, userId: string, id: string, 
       action: "void",
       metadata: { reason: reason.slice(0, 200) },
     });
+    return toDto(after);
+  });
+}
+
+// Brings a voided transaction back into lists and totals. A refund or reversal lost its link when
+// it was voided; it comes back unlinked and waiting for review.
+export async function restoreTransaction(db: Database, userId: string, id: string) {
+  return db.transaction(async (tx) => {
+    const row = await requireRow(tx, userId, id);
+    if (!row.voidedAt) return toDto(row);
+    const [after] = await tx
+      .update(transactions)
+      .set({ voidedAt: null, updatedAt: new Date() })
+      .where(eq(transactions.id, id))
+      .returning();
+    await recordAudit(tx, { userId, entityType: "transaction", entityId: id, action: "restore" });
     return toDto(after);
   });
 }

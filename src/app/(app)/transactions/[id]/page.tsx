@@ -22,7 +22,7 @@ import { lookups } from "@/server/finance/reports-service";
 import { paiseToDecimal } from "@/lib/money";
 import { getTransaction, suggestLinks, transactionHistory } from "@/server/finance/transactions-service";
 import { sourceForTransaction } from "@/server/ingestion/gmail/service";
-import { correctAction, linkAction, unlinkAction, voidAction } from "../actions";
+import { correctAction, linkAction, restoreAction, unlinkAction, voidAction } from "../actions";
 
 export const metadata = { title: "Transaction · Expenses" };
 
@@ -32,6 +32,7 @@ const HISTORY_LABELS: Record<string, string> = {
   create: "Recorded",
   correct: "Corrected",
   void: "Voided",
+  restore: "Restored",
   link_refund: "Linked as refund",
   link_reversal: "Linked as reversal",
   link_transfer: "Paired as transfer",
@@ -323,10 +324,23 @@ export default async function TransactionPage({ params }: PageProps<"/transactio
         </ol>
       </Card>
 
+      {voided && (
+        <Card title="Restore">
+          <p className="mb-3 text-sm text-muted">
+            This transaction is voided, so it&apos;s left out of every list and total. Restoring it counts it again. A refund or reversal comes back
+            unlinked from its original payment.
+          </p>
+          <ActionForm action={restoreAction} submitLabel="Restore transaction" pendingLabel="Restoring…" buttonClassName={buttonClass}>
+            <input type="hidden" name="id" value={t.id} />
+          </ActionForm>
+        </Card>
+      )}
+
       {!voided && (
         <Card title="Void">
           <p className="mb-3 text-sm text-muted">
             Voiding removes this from every list and total but keeps it, and this history, in the database. Use it for duplicates or mistakes.
+            To bring it back later, use Transactions → Filters → Show voided transactions.
           </p>
           <ActionForm action={voidAction} submitLabel="Void transaction" pendingLabel="Voiding…" buttonClassName={secondaryButtonClass} className="flex flex-col gap-3 md:flex-row md:items-end">
             <input type="hidden" name="id" value={t.id} />

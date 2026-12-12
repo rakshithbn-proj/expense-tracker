@@ -7,7 +7,7 @@ export const NO_REASON = "__none";
 // "account" holds one or more account ids, comma-separated. "why" holds one or more reasons
 // separated by line breaks, because a reason may itself contain a comma.
 export type FilterParams = Partial<
-  Record<"q" | "from" | "to" | "category" | "account" | "method" | "app" | "why" | "min" | "max" | "status" | "type" | "capture" | "review" | "sort" | "page", string>
+  Record<"q" | "from" | "to" | "category" | "account" | "method" | "app" | "why" | "min" | "max" | "status" | "type" | "capture" | "review" | "voided" | "sort" | "page", string>
 >;
 
 const rupeesToPaise = (v: string | undefined) => {
@@ -36,6 +36,7 @@ export function toServiceFilter(p: FilterParams): ListFilter {
     types: p.type ? [p.type as never] : undefined,
     captureMethods: p.capture ? [p.capture as never] : undefined,
     needsReview: p.review === "1" ? true : undefined,
+    onlyVoided: p.voided === "1" ? true : undefined,
     sort: sort === "amount" ? "amount" : "date",
     order: order === "asc" ? "asc" : "desc",
     page: Number(p.page) || 1,
@@ -43,7 +44,7 @@ export function toServiceFilter(p: FilterParams): ListFilter {
   };
 }
 
-export const FILTER_KEYS = ["q", "from", "to", "category", "account", "method", "app", "why", "min", "max", "status", "type", "capture", "review"] as const;
+export const FILTER_KEYS = ["q", "from", "to", "category", "account", "method", "app", "why", "min", "max", "status", "type", "capture", "review", "voided"] as const;
 
 export const WHY_SEPARATOR = "\n";
 

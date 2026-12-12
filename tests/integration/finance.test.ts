@@ -19,6 +19,7 @@ import {
   summarizeMonth,
   totalsForFilter,
   unlinkTransaction,
+  restoreTransaction,
   voidTransaction,
   type CreateTransactionInput,
 } from "@/server/finance/transactions-service";
@@ -268,6 +269,28 @@ describe("corrections are audited and never erase history", () => {
     expect((await listTransactions(testDb(), userId, {})).total).toBe(0);
     expect((await listTransactions(testDb(), userId, { includeVoided: true })).total).toBe(1);
     await expect(correctTransaction(testDb(), userId, t.id, { notes: "x" })).rejects.toThrow(/voided/);
+  });
+
+  it("restores a voided transaction to lists and totals, and records it", async () => {
+    const t = await create({ amountPaise: 300_00, categoryId: cat.food_dining });
+    await create({ amountPaise: 50_00 });
+    await voidTransaction(testDb(), userId, t.id, "mistake");
+    expect((await listTransactions(testDb(), userId, { onlyVoided: true })).items.map((x) => x.id)).toEqual([t.id]);
+
+    expect((await restoreTransaction(testDb(), userId, t.id)).voidedAt).toBeNull();
+    expect((await listTransactions(testDb(), userId, { onlyVoided: true })).total).toBe(0);
+    expect((await summarizeMonth(testDb(), userId, MONTH)).netSpendPaise).toBe(350_00);
+    await restoreTransaction(testDb(), userId, t.id); // again: no change, no second history entry
+    const audits = await testDb().select().from(auditEvents).where(eq(auditEvents.entityId, t.id));
+    expect(audits.filter((a) => a.action === "restore")).toHaveLength(1);
+  });
+
+  it("restores a voided refund unlinked, for review", async () => {
+    await create({ amountPaise: 100_00, merchantName: "M" });
+    const refund = await create({ amountPaise: 100_00, direction: "credit", transactionType: "refund", merchantName: "M" });
+    expect(refund.parentTransactionId).not.toBeNull();
+    await voidTransaction(testDb(), userId, refund.id, "x");
+    expect(await restoreTransaction(testDb(), userId, refund.id)).toMatchObject({ parentTransactionId: null, needsReview: true, voidedAt: null });
   });
 
   it("won't void a purchase that has a linked refund", async () => {

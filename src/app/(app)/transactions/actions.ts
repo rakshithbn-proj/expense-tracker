@@ -14,6 +14,7 @@ import {
   linkReversal,
   linkTransfer,
   unlinkTransaction,
+  restoreTransaction,
   voidTransaction,
 } from "@/server/finance/transactions-service";
 
@@ -84,6 +85,15 @@ export async function voidAction(_prev: ActionState, fd: FormData): Promise<Acti
   if (result.error) return result;
   revalidatePath("/", "layout");
   redirect("/transactions");
+}
+
+export async function restoreAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const user = await requireUser();
+  return runAction(async () => {
+    await restoreTransaction(db(), user.id, formString(fd, "id")!);
+    revalidatePath("/", "layout");
+    return "Restored.";
+  });
 }
 
 export async function createManualAction(_prev: ActionState, fd: FormData): Promise<ActionState> {

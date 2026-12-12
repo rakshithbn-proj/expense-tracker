@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ZodError } from "zod";
+import { ActionForm } from "@/components/action-form";
 import { TransactionRow } from "@/components/transaction-row";
 import { buttonClass, Card, EmptyState, inputClass, PageHeader, SampleBanner, secondaryButtonClass } from "@/components/ui";
 import { CAPTURE_METHODS, PAYMENT_METHODS, TRANSACTION_STATUSES, TRANSACTION_TYPES } from "@/lib/finance-types";
@@ -9,6 +10,7 @@ import { db } from "@/server/db/client";
 import { lookups } from "@/server/finance/reports-service";
 import { listReasons, listTransactions, totalsForFilter, type TransactionDto } from "@/server/finance/transactions-service";
 import { CheckboxDropdown } from "@/components/checkbox-dropdown";
+import { restoreAction } from "./actions";
 import { activeFilterCount, NO_REASON, toFilterParams, toServiceFilter, WHY_SEPARATOR, withParams } from "./filters";
 
 export const metadata = { title: "Transactions · Expenses" };
@@ -56,12 +58,19 @@ export default async function TransactionsPage({ searchParams }: PageProps<"/tra
   const [names, reasons] = await Promise.all([lookups(db(), user.id), listReasons(db(), user.id)]);
 
   const active = activeFilterCount(params);
+  const showVoided = params.voided === "1";
+  const restoreButton = (t: TransactionDto) =>
+    t.voidedAt ? (
+      <ActionForm action={restoreAction} submitLabel="Restore" pendingLabel="Restoring…" buttonClassName={secondaryButtonClass} className="shrink-0 pr-2">
+        <input type="hidden" name="id" value={t.id} />
+      </ActionForm>
+    ) : undefined;
   let result: Awaited<ReturnType<typeof listTransactions>> | null = null;
   let totals: Awaited<ReturnType<typeof totalsForFilter>> | null = null;
   let error: string | null = null;
   try {
     const filter = toServiceFilter(params);
-    [result, totals] = await Promise.all([listTransactions(db(), user.id, filter), active > 0 ? totalsForFilter(db(), user.id, filter) : null]);
+    [result, totals] = await Promise.all([listTransactions(db(), user.id, filter), active > 0 && !showVoided ? totalsForFilter(db(), user.id, filter) : null]);
   } catch (err) {
     if (!(err instanceof ZodError)) throw err;
     error = "Some filters aren't valid. Check the dates (YYYY-MM-DD) and amounts.";
@@ -128,6 +137,10 @@ export default async function TransactionsPage({ searchParams }: PageProps<"/tra
             <input type="checkbox" name="review" value="1" defaultChecked={params.review === "1"} className="h-4 w-4" />
             Only transactions that need review
           </label>
+          <label className="col-span-2 flex items-center gap-2 text-sm">
+            <input type="checkbox" name="voided" value="1" defaultChecked={showVoided} className="h-4 w-4" />
+            Show voided transactions
+          </label>
           <div className="col-span-2 flex gap-2 md:justify-end">
             <Link href="/transactions" className={secondaryButtonClass}>
               Clear
@@ -158,8 +171,11 @@ export default async function TransactionsPage({ searchParams }: PageProps<"/tra
               <p className="mt-1 text-xs text-muted">All matching transactions, every page. Failed and reversed payments are left out.</p>
             </section>
           )}
+          {showVoided && (
+            <p className="text-sm text-muted">Only voided transactions are shown. They don&apos;t count in any total until you restore them.</p>
+          )}
           <p className="text-sm text-muted" data-testid="result-count">
-            {result.total} transaction{result.total === 1 ? "" : "s"}
+            {result.total} {showVoided ? "voided " : ""}transaction{result.total === 1 ? "" : "s"}
             {pages > 1 ? ` · page ${result.page} of ${pages}` : ""}
           </p>
           <Card>
@@ -171,13 +187,13 @@ export default async function TransactionsPage({ searchParams }: PageProps<"/tra
                   <section key={date}>
                     <h2 className="flex justify-between px-2 pb-1 text-xs font-semibold text-muted">
                       <span>{formatDayHeading(date)}</span>
-                      <span className="tabular-nums">
+                      {!showVoided && <span className="tabular-nums">
                         {formatInr(txs.filter((t) => t.direction === "debit" && t.transactionStatus !== "failed" && t.transactionStatus !== "reversed").reduce((s, t) => s + t.amountPaise, 0))} out
-                      </span>
+                      </span>}
                     </h2>
                     <ul>
                       {txs.map((t) => (
-                        <TransactionRow key={t.id} t={t} categoryName={names.categoryName} accountName={names.accountName} showDate={false} />
+                        <TransactionRow key={t.id} t={t} categoryName={names.categoryName} accountName={names.accountName} showDate={false} action={restoreButton(t)} />
                       ))}
                     </ul>
                   </section>
@@ -186,7 +202,7 @@ export default async function TransactionsPage({ searchParams }: PageProps<"/tra
             ) : (
               <ul className="-mx-2">
                 {result.items.map((t) => (
-                  <TransactionRow key={t.id} t={t} categoryName={names.categoryName} accountName={names.accountName} />
+                  <TransactionRow key={t.id} t={t} categoryName={names.categoryName} accountName={names.accountName} action={restoreButton(t)} />
                 ))}
               </ul>
             )}
