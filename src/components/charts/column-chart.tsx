@@ -6,11 +6,44 @@ import { formatInr, formatInrCompact } from "@/lib/format";
 
 export type Column = { label: string; paise: number; detail?: string };
 
-const H = 180;
-const PAD = { top: 18, right: 8, bottom: 24, left: 52 };
+const H = 184;
+const PAD = { top: 22, right: 8, bottom: 24, left: 52 };
+// Narrower bands than this are drawn as flat bars.
+const MIN_PILLAR_BAND = 32;
 
-// Single-series columns: <= 24px wide, rounded at the cap, square at the baseline. Each column
-// is its own hover/focus target. Only the largest value is in the accent and labelled; the table has the rest.
+// The front face alone shows the value. The top and side go back up and to the right, and fade towards the card.
+// Callers keep depth within the height, so a small value never looks taller than it is.
+function Pillar({ x, top, base, width, depth, tone, edge }: { x: number; top: number; base: number; width: number; depth: number; tone: string; edge: string }) {
+  const right = x + width;
+  const back = right + depth;
+  const rise = depth / 2;
+  const r = depth * 0.3;
+  const face = (percent: number) => `color-mix(in oklab, ${tone} ${percent}%, var(--hairline-plate))`;
+  const outline = `M${x},${base} V${top} l${depth},${-rise} H${back - r} q${r},0 ${r},${r} V${base - rise} L${right},${base} Z`;
+  return (
+    <g strokeLinejoin="round">
+      <path d={outline} fill={face(25)} />
+      <path d={`M${x},${top} l${depth},${-rise} H${back - r} L${right},${top} Z`} fill={face(45)} />
+      <rect x={x} y={top} width={width} height={base - top} fill={tone} />
+      <path d={outline} fill="none" stroke={edge} />
+    </g>
+  );
+}
+
+function FlatBar({ x, top, base, width, tone, edge }: { x: number; top: number; base: number; width: number; tone: string; edge: string }) {
+  const right = x + width;
+  const r = Math.min(3, base - top, width / 2);
+  return (
+    <path
+      d={`M${x},${base} V${top + r} Q${x},${top} ${x + r},${top} H${right - r} Q${right},${top} ${right},${top + r} V${base} Z`}
+      fill={tone}
+      stroke={edge}
+    />
+  );
+}
+
+// Single-series columns from a zero baseline. Each column is its own hover/focus target.
+// Only the largest value is in the accent and labelled; the table has the rest.
 export function ColumnChart({ columns, caption }: { columns: Column[]; caption: string }) {
   const [hover, setHover] = useState<number | null>(null);
   const [wrapRef, W] = useContainerWidth<HTMLDivElement>(640);
@@ -18,25 +51,27 @@ export function ColumnChart({ columns, caption }: { columns: Column[]; caption: 
   const innerW = W - PAD.left - PAD.right;
   const innerH = H - PAD.top - PAD.bottom;
   const band = innerW / Math.max(columns.length, 1);
-  const barW = Math.min(24, band * 0.6);
+  const depth = band >= MIN_PILLAR_BAND ? Math.min(10, band * 0.18) : 0;
+  const barW = Math.min(24, band * (depth ? 0.5 : 0.6));
   // Thin out axis labels when bands are narrower than a label; tooltip and table keep every value.
   const labelStep = Math.max(1, Math.ceil(44 / band));
   const peak = columns.reduce((best, c, i) => (c.paise > columns[best].paise ? i : best), 0);
-  const y = (v: number) => PAD.top + innerH - (Math.max(0, v) / max) * innerH;
+  const base = PAD.top + innerH;
+  const y = (v: number) => base - (Math.max(0, v) / max) * innerH;
 
   return (
     <figure>
       <div className="relative" ref={wrapRef}>
         <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} className="block max-w-full" role="img" aria-label={caption}>
-          <line x1={PAD.left} x2={W - PAD.right} y1={PAD.top + innerH} y2={PAD.top + innerH} stroke="var(--axis)" strokeWidth={1} />
+          <line x1={PAD.left} x2={W - PAD.right} y1={base} y2={base} stroke="var(--axis)" strokeWidth={1} />
           <text x={PAD.left - 8} y={PAD.top} dy="0.32em" textAnchor="end" fontSize={11} fill="var(--muted)">
             {formatInrCompact(max)}
           </text>
           {columns.map((c, i) => {
             const cx = PAD.left + band * i + band / 2;
             const top = y(c.paise);
-            const h = PAD.top + innerH - top;
-            const r = Math.min(4, h);
+            const tone = i === peak ? "var(--series-1)" : "var(--bar)";
+            const bar = { x: cx - (barW + depth) / 2, top, base, width: barW, tone };
             return (
               <g
                 key={c.label}
@@ -50,15 +85,20 @@ export function ColumnChart({ columns, caption }: { columns: Column[]; caption: 
                 className="outline-none"
               >
                 <rect x={PAD.left + band * i} y={PAD.top} width={band} height={innerH} fill="transparent" />
-                {h > 0 && (
-                  <path
-                    d={`M${cx - barW / 2},${top + h} V${top + r} Q${cx - barW / 2},${top} ${cx - barW / 2 + r},${top} H${cx + barW / 2 - r} Q${cx + barW / 2},${top} ${cx + barW / 2},${top + r} V${top + h} Z`}
-                    fill={i === peak ? "var(--series-1)" : "var(--bar)"}
-                    opacity={hover === null || hover === i ? 1 : 0.55}
-                  />
+                {top < base && (
+                  <g
+                    opacity={hover === null || hover === i ? 1 : 0.45}
+                    className="transition-opacity duration-200 motion-reduce:transition-none"
+                  >
+                    {depth ? (
+                      <Pillar {...bar} depth={Math.min(depth, base - top)} edge={hover === i ? "var(--hairline-hi)" : tone} />
+                    ) : (
+                      <FlatBar {...bar} edge={hover === i ? "var(--hairline-hi)" : "none"} />
+                    )}
+                  </g>
                 )}
                 {i === peak && c.paise > 0 && (
-                  <text x={cx} y={top - 6} textAnchor="middle" fontSize={11} fill="var(--foreground)" className="tabular-nums">
+                  <text x={cx} y={top - depth / 2 - 6} textAnchor="middle" fontSize={11} fill="var(--foreground)" className="tabular-nums">
                     {formatInrCompact(c.paise)}
                   </text>
                 )}

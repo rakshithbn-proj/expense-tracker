@@ -21,7 +21,7 @@ export default async function ExplainPage() {
       <PageHeader title="To explain" />
       <Card title={items.length ? `${items.length} payment${items.length === 1 ? "" : "s"} waiting` : undefined}>
         {items.length === 0 ? (
-          <EmptyState>Every payment is explained.</EmptyState>
+          <EmptyState figure="settle">Every payment is explained.</EmptyState>
         ) : (
           <ul className="flex flex-col gap-3">
             {items.map((i) => (

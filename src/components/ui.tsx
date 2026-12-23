@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { Figure, type FigureName } from "./figure";
 
 export function Card({ title, action, children, className = "" }: { title?: string; action?: ReactNode; children: ReactNode; className?: string }) {
   return (
@@ -52,8 +53,18 @@ export function Badge({ children, tone = "neutral" }: { children: ReactNode; ton
   );
 }
 
-export function EmptyState({ children }: { children: ReactNode }) {
-  return <p className="text-sm leading-relaxed text-muted">{children}</p>;
+// A `figure` suits a card with nothing else in it; leave it out for a line inside a fuller card.
+export function EmptyState({ children, figure }: { children: ReactNode; figure?: FigureName }) {
+  const text = <p className="text-sm leading-relaxed text-muted">{children}</p>;
+  if (!figure) return text;
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="w-44">
+        <Figure name={figure} />
+      </div>
+      {text}
+    </div>
+  );
 }
 
 // Shown whenever a view includes seeded sample data, so it's never mistaken for real spending.

@@ -3,9 +3,9 @@ import { z } from "zod";
 import { AccountCards, cardAccounts } from "@/components/account-cards";
 import { BarList } from "@/components/charts/bar-list";
 import { BudgetMeter } from "@/components/charts/budget-meter";
+import { CategoryCoins } from "@/components/charts/category-coins";
 import { ColumnChart } from "@/components/charts/column-chart";
 import { LineCompareChart } from "@/components/charts/line-compare";
-import { ShareList } from "@/components/charts/share-list";
 import { Icon } from "@/components/icon";
 import { InsightList } from "@/components/insight-list";
 import { MonthNav } from "@/components/month-nav";
@@ -179,7 +179,7 @@ export default async function OverviewPage({ searchParams }: PageProps<"/">) {
 
       {!hasAny ? (
         <Card>
-          <EmptyState>
+          <EmptyState figure="drawer">
             {reason ? (
               <>
                 No payments explained with “{reason}” in {formatMonth(month, startDay)}. <TextLink href={`/?month=${month}&why=all`}>Show all spending</TextLink>.
@@ -193,27 +193,25 @@ export default async function OverviewPage({ searchParams }: PageProps<"/">) {
         </Card>
       ) : (
         <>
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]">
-            <Card title="By category" action={<TextLink href="/reports?r=category">Report</TextLink>}>
-              <ShareList
-                items={data.byCategory.map((g) => ({
-                  key: g.key,
-                  label: catName(g.key),
-                  paise: g.paise,
-                  detail: `${g.count} transaction${g.count === 1 ? "" : "s"}`,
-                  href: `/transactions?${monthQuery}&category=${g.key}`,
-                }))}
-              />
-            </Card>
+          <Card title="By category" action={<TextLink href="/reports?r=category">Report</TextLink>}>
+            <CategoryCoins
+              items={data.byCategory.map((g) => ({
+                key: g.key,
+                label: catName(g.key),
+                paise: g.paise,
+                detail: `${g.count} transaction${g.count === 1 ? "" : "s"}`,
+                href: `/transactions?${monthQuery}&category=${g.key}`,
+              }))}
+            />
+          </Card>
 
-            <Card title="Recent transactions" action={<TextLink href={`/transactions?${monthQuery}`}>See all</TextLink>}>
-              <ul className="-mx-2">
-                {data.recent.map((t) => (
-                  <TransactionRow key={t.id} t={t} categoryName={names.categoryName} accountName={names.accountName} />
-                ))}
-              </ul>
-            </Card>
-          </div>
+          <Card title="Recent transactions" action={<TextLink href={`/transactions?${monthQuery}`}>See all</TextLink>}>
+            <ul className="-mx-2">
+              {data.recent.map((t) => (
+                <TransactionRow key={t.id} t={t} categoryName={names.categoryName} accountName={names.accountName} />
+              ))}
+            </ul>
+          </Card>
 
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
             <Card title={reason ? `Budgets · ${reason}` : "Budgets"} action={<TextLink href={budgetsHref}>Manage</TextLink>}>

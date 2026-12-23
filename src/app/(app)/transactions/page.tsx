@@ -180,7 +180,7 @@ export default async function TransactionsPage({ searchParams }: PageProps<"/tra
           </p>
           <Card>
             {result.items.length === 0 ? (
-              <EmptyState>No transactions match these filters.</EmptyState>
+              <EmptyState figure="loupe">No transactions match these filters.</EmptyState>
             ) : sortedByDate ? (
               <div className="-mx-2 flex flex-col gap-6">
                 {[...groups.entries()].map(([date, txs]) => (

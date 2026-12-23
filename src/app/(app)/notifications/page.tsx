@@ -67,7 +67,7 @@ export default async function NotificationsPage() {
 
       <Card title={`Open${active.length ? ` (${active.length})` : ""}`}>
         {active.length === 0 ? (
-          <EmptyState>Nothing needs your attention.</EmptyState>
+          <EmptyState figure="dish">Nothing needs your attention.</EmptyState>
         ) : (
           <ul className="flex flex-col gap-3">
             {active.map((n) => (
