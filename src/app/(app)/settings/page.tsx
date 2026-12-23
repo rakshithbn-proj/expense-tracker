@@ -40,7 +40,7 @@ const ACCOUNT_TYPE_LABELS: Record<(typeof ACCOUNT_TYPES)[number], string> = {
   loan: "Loan",
 };
 const MATCH_LABELS = { merchant_exact: "Merchant is", merchant_contains: "Merchant contains", description_contains: "Description contains" } as const;
-const label = "flex flex-col gap-1 text-xs font-medium text-muted";
+const label = "flex flex-col gap-1 text-xs text-muted";
 const linkButton = "text-sm text-muted underline";
 
 const SHEETS_MESSAGES: Record<string, string> = {
@@ -59,7 +59,7 @@ const SHEETS_MESSAGES: Record<string, string> = {
 function SheetsConnectForm({ account, label }: { account: string | null; label: string }) {
   return (
     <form method="get" action="/api/sheets/connect" className="flex flex-wrap items-end gap-3" data-testid="sheets-connect-form">
-      <label className="flex min-w-60 flex-1 flex-col gap-1 text-xs font-medium text-muted">
+      <label className="flex min-w-60 flex-1 flex-col gap-1 text-xs text-muted">
         Google account that owns the spreadsheet
         <input name="account" type="email" required defaultValue={account ?? ""} placeholder="e.g. you@gmail.com" autoComplete="email" className={inputClass} />
       </label>
@@ -164,8 +164,8 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
       <Card title="Categories">
         <ul className="mb-4 flex flex-col">
           {names.categories.map((c) => (
-            <li key={c.id} className="flex flex-wrap items-end justify-between gap-2 border-t border-border py-2 first:border-t-0">
-              <ActionForm action={updateCategoryAction} submitLabel="Rename" buttonClassName={linkButton} className="flex flex-1 items-end gap-2">
+            <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-border py-2 first:border-t-0">
+              <ActionForm action={updateCategoryAction} submitLabel="Rename" buttonClassName={linkButton} className="flex flex-1 items-center gap-2">
                 <input type="hidden" name="id" value={c.id} />
                 <input name="name" defaultValue={c.name} aria-label={`Name for ${c.name}`} maxLength={60} className={`${inputClass} max-w-xs`} />
               </ActionForm>
@@ -275,7 +275,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
             <>
               <div className="flex flex-wrap items-center gap-2">
                 {sheets.spreadsheetUrl ? (
-                  <a href={sheets.spreadsheetUrl} target="_blank" rel="noreferrer" className="font-medium text-brand underline">
+                  <a href={sheets.spreadsheetUrl} target="_blank" rel="noreferrer" className="font-medium text-brand underline-offset-2 hover:underline">
                     Open the spreadsheet
                   </a>
                 ) : (
@@ -361,7 +361,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
                     <input type="hidden" name="isActive" value={String(!r.isActive)} />
                   </ActionForm>
                 </div>
-                <ActionForm action={setRuleReasonAction} submitLabel="Save why" buttonClassName={linkButton} className="flex flex-wrap items-end gap-2">
+                <ActionForm action={setRuleReasonAction} submitLabel="Save why" buttonClassName={linkButton} className="flex flex-wrap items-center gap-2">
                   <input type="hidden" name="id" value={r.id} />
                   <input
                     name="reason"

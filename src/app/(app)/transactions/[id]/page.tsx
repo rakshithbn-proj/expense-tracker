@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { z } from "zod";
 import { ActionForm } from "@/components/action-form";
+import { Icon } from "@/components/icon";
 import { TransactionRow } from "@/components/transaction-row";
 import { Badge, buttonClass, Card, Definition, inputClass, secondaryButtonClass } from "@/components/ui";
 import { ALLOWED_DIRECTIONS, PAYMENT_METHODS, TRANSACTION_TYPES } from "@/lib/finance-types";
@@ -75,21 +76,22 @@ export default async function TransactionPage({ params }: PageProps<"/transactio
 
   return (
     <div className="flex flex-col gap-4">
-      <Link href="/transactions" className="text-sm text-muted hover:underline">
-        ‹ Transactions
+      <Link href="/transactions" className="inline-flex items-center gap-1 self-start text-sm text-muted transition-colors hover:text-foreground">
+        <Icon name="left" />
+        Transactions
       </Link>
 
-      <section className="rounded-2xl border border-border bg-surface p-5">
+      <section className="rounded-2xl border border-border bg-surface p-4 md:p-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
-            <h1 className="text-xl font-semibold break-words">{t.merchantName ?? t.originalDescription ?? TYPE_LABELS[t.transactionType]}</h1>
+            <h1 className="text-xl font-medium break-words">{t.merchantName ?? t.originalDescription ?? TYPE_LABELS[t.transactionType]}</h1>
             <p className="mt-1 text-sm text-muted">{formatDate(t.transactionDate)}</p>
           </div>
-          <div className={`text-3xl font-semibold tabular-nums ${t.direction === "credit" ? "text-success" : ""}`} data-testid="detail-amount">
+          <div className={`text-3xl font-medium tabular-nums ${t.direction === "credit" ? "text-success" : ""}`} data-testid="detail-amount">
             {formatSignedInr(t.amountPaise, t.direction)}
           </div>
         </div>
-        <div className="mt-3 flex flex-wrap gap-2">
+        <div className="mt-4 flex flex-wrap gap-x-4 gap-y-1">
           <Badge>{TYPE_LABELS[t.transactionType]}</Badge>
           <Badge tone={t.transactionStatus === "posted" ? "neutral" : "info"}>{STATUS_LABELS[t.transactionStatus]}</Badge>
           {t.needsReview && <Badge tone="attention">Needs review: {t.reviewReason}</Badge>}
@@ -215,7 +217,7 @@ export default async function TransactionPage({ params }: PageProps<"/transactio
           <ActionForm action={correctAction} submitLabel="Save changes" buttonClassName={buttonClass} testId="correct-form">
             <input type="hidden" name="id" value={t.id} />
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-              <label className="flex flex-col gap-1 text-xs font-medium text-muted">
+              <label className="flex flex-col gap-1 text-xs text-muted">
                 Amount (₹)
                 <input
                   name="amount"
@@ -233,7 +235,7 @@ export default async function TransactionPage({ params }: PageProps<"/transactio
                   <span className="font-normal">You can edit the amount only once.</span>
                 )}
               </label>
-              <label className="flex flex-col gap-1 text-xs font-medium text-muted">
+              <label className="flex flex-col gap-1 text-xs text-muted">
                 Category
                 <select name="categoryId" defaultValue={t.categoryId ?? ""} className={inputClass}>
                   <option value="">Uncategorized</option>
@@ -246,11 +248,11 @@ export default async function TransactionPage({ params }: PageProps<"/transactio
                     ))}
                 </select>
               </label>
-              <label className="flex flex-col gap-1 text-xs font-medium text-muted">
+              <label className="flex flex-col gap-1 text-xs text-muted">
                 Merchant
                 <input name="merchantName" defaultValue={t.merchantName ?? ""} className={inputClass} maxLength={200} />
               </label>
-              <label className="flex flex-col gap-1 text-xs font-medium text-muted">
+              <label className="flex flex-col gap-1 text-xs text-muted">
                 Type
                 <select name="transactionType" defaultValue={t.transactionType} className={inputClass} disabled={linked}>
                   {allowedTypes.map((type) => (
@@ -261,7 +263,7 @@ export default async function TransactionPage({ params }: PageProps<"/transactio
                 </select>
                 {linked && <span className="font-normal">Unlink first to change the type.</span>}
               </label>
-              <label className="flex flex-col gap-1 text-xs font-medium text-muted">
+              <label className="flex flex-col gap-1 text-xs text-muted">
                 Payment method
                 <select name="paymentMethod" defaultValue={t.paymentMethod} className={inputClass}>
                   {PAYMENT_METHODS.map((m) => (
@@ -271,7 +273,7 @@ export default async function TransactionPage({ params }: PageProps<"/transactio
                   ))}
                 </select>
               </label>
-              <label className="flex flex-col gap-1 text-xs font-medium text-muted">
+              <label className="flex flex-col gap-1 text-xs text-muted">
                 Account
                 <select name="financialAccountId" defaultValue={t.financialAccountId ?? ""} className={inputClass}>
                   <option value="">Unknown</option>
@@ -282,11 +284,11 @@ export default async function TransactionPage({ params }: PageProps<"/transactio
                   ))}
                 </select>
               </label>
-              <label className="flex flex-col gap-1 text-xs font-medium text-muted">
+              <label className="flex flex-col gap-1 text-xs text-muted">
                 Why was this?
                 <input name="reason" defaultValue={t.reason ?? ""} className={inputClass} maxLength={500} />
               </label>
-              <label className="flex flex-col gap-1 text-xs font-medium text-muted">
+              <label className="flex flex-col gap-1 text-xs text-muted">
                 Notes
                 <input name="notes" defaultValue={t.notes ?? ""} className={inputClass} maxLength={2000} />
               </label>
@@ -344,7 +346,7 @@ export default async function TransactionPage({ params }: PageProps<"/transactio
           </p>
           <ActionForm action={voidAction} submitLabel="Void transaction" pendingLabel="Voiding…" buttonClassName={secondaryButtonClass} className="flex flex-col gap-3 md:flex-row md:items-end">
             <input type="hidden" name="id" value={t.id} />
-            <label className="flex flex-1 flex-col gap-1 text-xs font-medium text-muted">
+            <label className="flex flex-1 flex-col gap-1 text-xs text-muted">
               Reason
               <input name="reason" required maxLength={200} className={inputClass} placeholder="e.g. entered twice" />
             </label>

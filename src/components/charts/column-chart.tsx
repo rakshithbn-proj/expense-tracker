@@ -10,7 +10,7 @@ const H = 180;
 const PAD = { top: 18, right: 8, bottom: 24, left: 52 };
 
 // Single-series columns: <= 24px wide, rounded at the cap, square at the baseline. Each column
-// is its own hover/focus target. Only the largest value is labelled; the table has the rest.
+// is its own hover/focus target. Only the largest value is in the accent and labelled; the table has the rest.
 export function ColumnChart({ columns, caption }: { columns: Column[]; caption: string }) {
   const [hover, setHover] = useState<number | null>(null);
   const [wrapRef, W] = useContainerWidth<HTMLDivElement>(640);
@@ -29,7 +29,7 @@ export function ColumnChart({ columns, caption }: { columns: Column[]; caption: 
       <div className="relative" ref={wrapRef}>
         <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} className="block max-w-full" role="img" aria-label={caption}>
           <line x1={PAD.left} x2={W - PAD.right} y1={PAD.top + innerH} y2={PAD.top + innerH} stroke="var(--axis)" strokeWidth={1} />
-          <text x={PAD.left - 8} y={PAD.top} dy="0.32em" textAnchor="end" fontSize={11} fill="var(--ink-muted)">
+          <text x={PAD.left - 8} y={PAD.top} dy="0.32em" textAnchor="end" fontSize={11} fill="var(--muted)">
             {formatInrCompact(max)}
           </text>
           {columns.map((c, i) => {
@@ -53,7 +53,7 @@ export function ColumnChart({ columns, caption }: { columns: Column[]; caption: 
                 {h > 0 && (
                   <path
                     d={`M${cx - barW / 2},${top + h} V${top + r} Q${cx - barW / 2},${top} ${cx - barW / 2 + r},${top} H${cx + barW / 2 - r} Q${cx + barW / 2},${top} ${cx + barW / 2},${top + r} V${top + h} Z`}
-                    fill="var(--series-1)"
+                    fill={i === peak ? "var(--series-1)" : "var(--bar)"}
                     opacity={hover === null || hover === i ? 1 : 0.55}
                   />
                 )}
@@ -63,7 +63,7 @@ export function ColumnChart({ columns, caption }: { columns: Column[]; caption: 
                   </text>
                 )}
                 {i % labelStep === 0 && (
-                  <text x={cx} y={H - 6} textAnchor="middle" fontSize={11} fill="var(--ink-muted)">
+                  <text x={cx} y={H - 6} textAnchor="middle" fontSize={11} fill="var(--muted)">
                     {c.label}
                   </text>
                 )}
@@ -73,7 +73,7 @@ export function ColumnChart({ columns, caption }: { columns: Column[]; caption: 
         </svg>
         {hover !== null && (
           <div
-            className="pointer-events-none absolute top-0 rounded-lg border border-border bg-surface px-3 py-2 text-xs shadow-sm"
+            className="pointer-events-none absolute top-0 rounded-lg border border-border bg-surface px-3 py-2 text-xs shadow-[0_8px_24px_rgba(0,0,0,0.12)]"
             style={{
               left: `${((PAD.left + band * hover + band / 2) / W) * 100}%`,
               transform: hover > columns.length / 2 ? "translateX(calc(-100% - 8px))" : "translateX(8px)",

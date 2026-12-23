@@ -107,7 +107,7 @@ export default async function AutomationPage({ searchParams }: PageProps<"/autom
             {!connected && (
               <p>
                 Google stopped accepting the stored access (it was revoked, expired, or your Google password changed).{" "}
-                <a href="/api/gmail/connect" className="font-medium text-brand underline">
+                <a href="/api/gmail/connect" className="font-medium text-brand underline-offset-2 hover:underline">
                   Reconnect Gmail
                 </a>
                 .
@@ -130,12 +130,12 @@ export default async function AutomationPage({ searchParams }: PageProps<"/autom
           {Object.entries(QUEUE_LABELS).map(([k, label]) => (
             <li key={k} className="rounded-xl border border-border p-3">
               <div className="text-muted">{label}</div>
-              <div className="text-xl font-semibold">{overview.counts[k] ?? 0}</div>
+              <div className="text-xl font-medium">{overview.counts[k] ?? 0}</div>
             </li>
           ))}
         </ul>
         <div className="mt-4 text-sm">
-          <h3 className="font-semibold">Speed (last 30 days)</h3>
+          <h3 className="font-medium">Speed (last 30 days)</h3>
           {overview.latency.total === 0 ? (
             <p className="text-muted">No automatically captured transactions yet.</p>
           ) : (
@@ -156,7 +156,7 @@ export default async function AutomationPage({ searchParams }: PageProps<"/autom
       <Card
         title={`Needs a look${problemCount ? ` (${problemCount})` : ""}`}
         action={
-          problemCount > 0 ? <ActionForm action={retryAction} submitLabel="Retry all" buttonClassName="text-sm font-medium text-brand underline" className="flex" /> : undefined
+          problemCount > 0 ? <ActionForm action={retryAction} submitLabel="Retry all" buttonClassName="text-sm font-medium text-brand underline-offset-2 hover:underline" className="flex" /> : undefined
         }
       >
         {overview.problems.length === 0 ? (
@@ -183,7 +183,7 @@ export default async function AutomationPage({ searchParams }: PageProps<"/autom
                       <pre className="mt-1 max-h-48 overflow-auto rounded-lg bg-background p-2 text-xs whitespace-pre-wrap">{payload.excerpt}</pre>
                     </details>
                   )}
-                  <ActionForm action={retryAction} submitLabel={p.parseStatus === "pending" ? "Retry now" : "Retry"} buttonClassName="mt-2 text-sm font-medium text-brand underline" className="flex flex-col">
+                  <ActionForm action={retryAction} submitLabel={p.parseStatus === "pending" ? "Retry now" : "Retry"} buttonClassName="mt-2 text-sm font-medium text-brand underline-offset-2 hover:underline" className="flex flex-col">
                     <input type="hidden" name="id" value={p.id} />
                   </ActionForm>
                 </li>

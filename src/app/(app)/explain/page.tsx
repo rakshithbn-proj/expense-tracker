@@ -9,7 +9,7 @@ import { explainAction } from "./actions";
 
 export const metadata = { title: "To explain · Expenses" };
 
-const label = "flex flex-col gap-1 text-xs font-medium text-muted";
+const label = "flex flex-col gap-1 text-xs text-muted";
 
 export default async function ExplainPage() {
   const user = await requireUser();
@@ -26,7 +26,7 @@ export default async function ExplainPage() {
           <ul className="flex flex-col gap-3">
             {items.map((i) => (
               <li key={i.id} className="rounded-xl border border-border p-3" data-testid="explain-item">
-                <p className="mb-2 text-sm font-semibold break-words">{i.label}</p>
+                <p className="mb-2 text-sm font-medium break-words">{i.label}</p>
                 <ActionForm action={explainAction} submitLabel="Save" buttonClassName={buttonClass}>
                   <input type="hidden" name="id" value={i.id} />
                   <div className="grid grid-cols-1 gap-3 md:grid-cols-2">

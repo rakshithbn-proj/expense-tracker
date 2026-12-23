@@ -1,10 +1,12 @@
 import Link from "next/link";
 import { z } from "zod";
+import { AccountCards, cardAccounts } from "@/components/account-cards";
 import { BarList } from "@/components/charts/bar-list";
 import { BudgetMeter } from "@/components/charts/budget-meter";
 import { ColumnChart } from "@/components/charts/column-chart";
 import { LineCompareChart } from "@/components/charts/line-compare";
-import { PieChart } from "@/components/charts/pie-chart";
+import { ShareList } from "@/components/charts/share-list";
+import { Icon } from "@/components/icon";
 import { InsightList } from "@/components/insight-list";
 import { MonthNav } from "@/components/month-nav";
 import { TransactionRow } from "@/components/transaction-row";
@@ -66,13 +68,14 @@ export default async function OverviewPage({ searchParams }: PageProps<"/">) {
   const comparison =
     data.previousSameDaysPaise === 0 && summary.netSpendPaise === 0
       ? null
-      : `${vsPrevious >= 0 ? "▲" : "▼"} ${formatInr(Math.abs(vsPrevious))} ${vsPrevious >= 0 ? "more" : "less"} than days 1–${data.throughDay} of ${prevLabel}`;
+      : `${formatInrWhole(Math.abs(vsPrevious))} ${vsPrevious >= 0 ? "more" : "less"} than days 1–${data.throughDay} of ${prevLabel}`;
 
   const overall = data.budgets.overall;
+  const cards = cardAccounts(names.accounts);
   const hasAny = summary.transactionCount > 0;
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-6">
       <PageHeader title="Overview">
         <ReasonPicker month={month} value={why} reasons={whyOptions} />
         <MonthNav month={month} currentMonth={currentMonth} startDay={startDay} basePath="/" keep={requestedWhy ? { why: requestedWhy } : {}} />
@@ -81,44 +84,70 @@ export default async function OverviewPage({ searchParams }: PageProps<"/">) {
       {toExplain.length > 0 && (
         <Link
           href="/explain"
-          className="flex items-center justify-between gap-3 rounded-xl border border-brand bg-surface px-4 py-3 text-sm font-medium"
+          className="flex items-center justify-between gap-3 rounded-xl border border-border bg-surface px-4 py-3 text-sm font-medium text-brand transition-colors hover:bg-raised"
           data-testid="to-explain-banner"
         >
           <span>
             {toExplain.length} payment{toExplain.length === 1 ? "" : "s"} to explain
           </span>
-          <span aria-hidden>›</span>
+          <Icon name="right" />
         </Link>
       )}
 
-      <section className="rounded-2xl border border-border bg-surface p-5" aria-labelledby="net-spend-label">
-        <div id="net-spend-label" className="text-sm text-muted">
-          Net spending{reason ? ` · ${reason}` : ""} · {formatMonth(month, startDay)}
-          {data.isCurrent ? " so far" : ""}
-        </div>
-        <div className="mt-1 text-5xl font-semibold tracking-tight" data-testid="net-spending">
-          {formatInrWhole(summary.netSpendPaise)}
-        </div>
-        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted">
-          <span>Spent {formatInr(summary.grossSpendPaise)}</span>
-          <span>Refunds −{formatInr(summary.refundsPaise)}</span>
-          {summary.pendingSpendPaise > 0 && <span>Includes {formatInr(summary.pendingSpendPaise)} pending</span>}
-        </div>
-        {comparison && <div className="mt-2 text-sm">{comparison}</div>}
-        {reason && (
-          <div className="mt-2 text-sm">
-            <TextLink href={`/transactions?${monthQuery}`}>See these payments</TextLink>
+      <div className={cards.length > 0 ? "grid gap-8 lg:grid-cols-[minmax(0,1fr)_320px] lg:gap-10" : ""}>
+        <section className="min-w-0" aria-labelledby="net-spend-label">
+          <div id="net-spend-label" className="text-sm text-muted">
+            Net spending{reason ? ` · ${reason}` : ""} · {formatMonth(month, startDay)}
+            {data.isCurrent ? " so far" : ""}
           </div>
+          <div className="mt-2 text-[52px] leading-none tracking-[-0.03em] tabular-nums md:text-7xl md:leading-none" data-testid="net-spending">
+            {formatInrWhole(summary.netSpendPaise)}
+          </div>
+          {comparison && <div className="mt-3 text-sm text-brand">{comparison}</div>}
+          <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
+            <span>Spent {formatInr(summary.grossSpendPaise)}</span>
+            <span>Refunds −{formatInr(summary.refundsPaise)}</span>
+            {summary.pendingSpendPaise > 0 && <span>Includes {formatInr(summary.pendingSpendPaise)} pending</span>}
+          </div>
+          {reason && (
+            <div className="mt-3 text-sm">
+              <TextLink href={`/transactions?${monthQuery}`}>See these payments</TextLink>
+            </div>
+          )}
+          {hasAny && (
+            <div className="mt-8">
+              <h2 className="mb-3 text-sm text-muted">Spending through the month</h2>
+              <LineCompareChart
+                caption={`Cumulative net spending by day: ${formatMonth(month, startDay)} compared with ${formatMonth(addMonths(month, -1), startDay)}`}
+                xLabels={Array.from({ length: Math.max(data.cumulative.previous.length, data.cumulative.current.length) }, (_, i) => `Day ${i + 1}`)}
+                series={[
+                  { name: formatMonthShort(month, startDay), values: data.cumulative.current, color: "series-1" },
+                  { name: formatMonthShort(addMonths(month, -1), startDay), values: data.cumulative.previous, color: "series-compare" },
+                ]}
+              />
+            </div>
+          )}
+          <Definition summary="What's included">
+            {SPENDING_DEFINITION}
+            {reason
+              ? ` This page, budgets included, shows only payments explained with “${reason}” (a refund counts under its purchase's reason).`
+              : ""}
+          </Definition>
+        </section>
+        {cards.length > 0 && (
+          <section className="min-w-0">
+            <div className="mb-4 flex items-baseline justify-between gap-4">
+              <h2 className="text-base font-medium">Accounts</h2>
+              <div className="text-sm">
+                <TextLink href="/settings">Manage</TextLink>
+              </div>
+            </div>
+            <AccountCards accounts={cards} query={monthQuery} />
+          </section>
         )}
-        <Definition>
-          {SPENDING_DEFINITION}
-          {reason
-            ? ` This page, budgets included, shows only payments explained with “${reason}” (a refund counts under its purchase's reason).`
-            : ""}
-        </Definition>
-      </section>
+      </div>
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+      <div className="grid grid-cols-2 gap-x-4 gap-y-6 border-y border-border py-6 md:grid-cols-4">
         <StatTile
           label={reason ? `${reason} budget` : "Overall budget"}
           value={overall ? (overall.remainingPaise >= 0 ? `${formatInrWhole(overall.remainingPaise)} left` : `${formatInrWhole(-overall.remainingPaise)} over`) : "Not set"}
@@ -140,7 +169,7 @@ export default async function OverviewPage({ searchParams }: PageProps<"/">) {
       {allowance && (
         <Card title={reason ? `Daily allowance · ${reason}` : "Daily allowance"} action={<TextLink href={budgetsHref}>Budgets</TextLink>}>
           <DailyAllowanceCard allowance={{ label: reason ? `All of ${reason}` : "Overall", ...allowance }} />
-          <Definition>
+          <Definition summary="How the allowance works">
             Each day gets the budget not yet handed out, divided by the days left. Unspent money carries over to the next day. Spending
             more than the day&apos;s allowance closes the day at zero and lowers every later day. Refunds add back to their day. What&apos;s
             left (or overspent) at the end of a month moves to the next month. It works on the total budget across all categories; category budgets aren&apos;t split into days.
@@ -164,31 +193,29 @@ export default async function OverviewPage({ searchParams }: PageProps<"/">) {
         </Card>
       ) : (
         <>
-          <Card title="Spending through the month">
-            <LineCompareChart
-              caption={`Cumulative net spending by day: ${formatMonth(month, startDay)} compared with ${formatMonth(addMonths(month, -1), startDay)}`}
-              xLabels={Array.from({ length: Math.max(data.cumulative.previous.length, data.cumulative.current.length) }, (_, i) => `Day ${i + 1}`)}
-              series={[
-                { name: formatMonthShort(month, startDay), values: data.cumulative.current, color: "series-1" },
-                { name: formatMonthShort(addMonths(month, -1), startDay), values: data.cumulative.previous, color: "series-compare" },
-              ]}
-            />
-          </Card>
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]">
+            <Card title="By category" action={<TextLink href="/reports?r=category">Report</TextLink>}>
+              <ShareList
+                items={data.byCategory.map((g) => ({
+                  key: g.key,
+                  label: catName(g.key),
+                  paise: g.paise,
+                  detail: `${g.count} transaction${g.count === 1 ? "" : "s"}`,
+                  href: `/transactions?${monthQuery}&category=${g.key}`,
+                }))}
+              />
+            </Card>
 
-          <Card title="By category" action={<TextLink href="/reports?r=category">Report</TextLink>}>
-            <PieChart
-              caption={`Net spending by category in ${formatMonth(month, startDay)}`}
-              items={data.byCategory.map((g) => ({
-                key: g.key,
-                label: catName(g.key),
-                paise: g.paise,
-                detail: `${g.count} transaction${g.count === 1 ? "" : "s"}`,
-                href: `/transactions?${monthQuery}&category=${g.key}`,
-              }))}
-            />
-          </Card>
+            <Card title="Recent transactions" action={<TextLink href={`/transactions?${monthQuery}`}>See all</TextLink>}>
+              <ul className="-mx-2">
+                {data.recent.map((t) => (
+                  <TransactionRow key={t.id} t={t} categoryName={names.categoryName} accountName={names.accountName} />
+                ))}
+              </ul>
+            </Card>
+          </div>
 
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
             <Card title={reason ? `Budgets · ${reason}` : "Budgets"} action={<TextLink href={budgetsHref}>Manage</TextLink>}>
               {data.budgets.categories.length === 0 && !overall ? (
                 <EmptyState>
@@ -208,7 +235,9 @@ export default async function OverviewPage({ searchParams }: PageProps<"/">) {
             <Card title="Insights">
               <InsightList result={data.insights} month={month} startDay={startDay} categoryName={names.categoryName} />
             </Card>
+          </div>
 
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             <Card title="Top merchants" action={<TextLink href="/reports?r=merchant">Report</TextLink>}>
               <BarList items={data.topMerchants.map((g) => ({ key: g.key, label: data.merchantDisplay.get(g.key) ?? g.key, paise: g.paise }))} />
             </Card>
@@ -216,7 +245,9 @@ export default async function OverviewPage({ searchParams }: PageProps<"/">) {
             <Card title="By payment method" action={<TextLink href="/reports?r=method">Report</TextLink>}>
               <BarList items={data.byPaymentMethod.map((g) => ({ key: g.key, label: METHOD_LABELS[g.key as PaymentMethod] ?? g.key, paise: g.paise }))} />
             </Card>
+          </div>
 
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
             <Card title="By day of the week">
               <ColumnChart
                 caption={`Net spending by weekday in ${formatMonth(month, startDay)}`}
@@ -227,16 +258,7 @@ export default async function OverviewPage({ searchParams }: PageProps<"/">) {
                 }))}
               />
             </Card>
-          </div>
 
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-            <Card title="Recent transactions" action={<TextLink href={`/transactions?${monthQuery}`}>See all</TextLink>}>
-              <ul className="-mx-2">
-                {data.recent.map((t) => (
-                  <TransactionRow key={t.id} t={t} categoryName={names.categoryName} accountName={names.accountName} />
-                ))}
-              </ul>
-            </Card>
             <Card title="Refunds and reversals">
               {data.refundsAndReversals.length === 0 ? (
                 <EmptyState>No refunds or reversals this month.</EmptyState>

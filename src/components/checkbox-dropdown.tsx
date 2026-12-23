@@ -48,11 +48,11 @@ export function CheckboxDropdown({ name, label, values, options }: { name: strin
             <path d="M2.5 4.5 6 8l3.5-3.5" />
           </svg>
         </summary>
-        <fieldset className="absolute z-20 mt-1 flex max-h-72 w-full flex-col sm:min-w-56 overflow-auto rounded-xl border border-border bg-surface p-1 shadow-lg">
+        <fieldset className="absolute z-20 mt-1 flex max-h-72 w-full flex-col sm:min-w-56 overflow-auto rounded-[10px] border border-border bg-surface p-1 shadow-[0_8px_24px_rgba(0,0,0,0.12)]">
           <legend className="sr-only">{label}</legend>
           {options.length === 0 && <span className="px-2 py-2 text-sm font-normal">Nothing to choose yet</span>}
           {options.map(([v, l]) => (
-            <label key={v} className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-2 text-sm font-normal text-foreground hover:bg-background">
+            <label key={v} className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-2 text-sm font-normal text-foreground hover:bg-raised">
               <input type="checkbox" name={name} value={v} checked={checked.has(v)} onChange={(e) => toggle(v, e.target.checked)} className="h-4 w-4 shrink-0" />
               <span className="min-w-0 break-words">{l}</span>
             </label>
@@ -60,7 +60,7 @@ export function CheckboxDropdown({ name, label, values, options }: { name: strin
           <div className="mt-1 flex justify-between gap-2 border-t border-border pt-1">
             <button
               type="button"
-              className="rounded-lg px-2 py-2 text-sm font-normal text-brand hover:bg-background disabled:opacity-40"
+              className="rounded-lg px-2 py-2 text-sm font-normal text-brand hover:bg-raised disabled:opacity-40"
               disabled={chosen.length === 0}
               onClick={() => setChecked(new Set())}
             >
@@ -68,7 +68,7 @@ export function CheckboxDropdown({ name, label, values, options }: { name: strin
             </button>
             <button
               type="button"
-              className="rounded-lg px-3 py-2 text-sm font-semibold text-brand hover:bg-background"
+              className="rounded-lg px-3 py-2 text-sm font-medium text-brand hover:bg-raised"
               onClick={() => {
                 if (ref.current) ref.current.open = false;
               }}

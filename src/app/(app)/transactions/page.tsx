@@ -17,7 +17,7 @@ export const metadata = { title: "Transactions · Expenses" };
 
 function Select({ name, label, value, options }: { name: string; label: string; value?: string; options: [string, string][] }) {
   return (
-    <label className="flex flex-col gap-1 text-xs font-medium text-muted">
+    <label className="flex flex-col gap-1 text-xs text-muted">
       {label}
       <select name={name} defaultValue={value ?? ""} className={inputClass}>
         <option value="">Any</option>
@@ -35,7 +35,7 @@ function Total({ label, paise, signed = false }: { label: string; paise: number;
   return (
     <div className="flex flex-col">
       <span className="text-xs text-muted">{label}</span>
-      <span className="text-lg font-semibold tabular-nums">
+      <span className="text-lg font-medium tabular-nums">
         {signed ? `${paise < 0 ? "−" : "+"}${formatInr(Math.abs(paise))}` : formatInr(paise)}
       </span>
     </div>
@@ -44,7 +44,7 @@ function Total({ label, paise, signed = false }: { label: string; paise: number;
 
 function Field({ name, label, value, type = "text", placeholder }: { name: string; label: string; value?: string; type?: string; placeholder?: string }) {
   return (
-    <label className="flex flex-col gap-1 text-xs font-medium text-muted">
+    <label className="flex flex-col gap-1 text-xs text-muted">
       {label}
       <input name={name} type={type} defaultValue={value ?? ""} placeholder={placeholder} className={inputClass} step={type === "number" ? "0.01" : undefined} min={type === "number" ? 0 : undefined} />
     </label>
@@ -98,7 +98,7 @@ export default async function TransactionsPage({ searchParams }: PageProps<"/tra
       </PageHeader>
 
       <details className="rounded-2xl border border-border bg-surface p-4" open={active > 0}>
-        <summary className="cursor-pointer text-sm font-semibold">
+        <summary className="cursor-pointer text-sm font-medium">
           Filters{active > 0 ? ` (${active} active)` : ""}
         </summary>
         <form method="get" action="/transactions" className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
@@ -182,10 +182,10 @@ export default async function TransactionsPage({ searchParams }: PageProps<"/tra
             {result.items.length === 0 ? (
               <EmptyState>No transactions match these filters.</EmptyState>
             ) : sortedByDate ? (
-              <div className="-mx-2 flex flex-col gap-3">
+              <div className="-mx-2 flex flex-col gap-6">
                 {[...groups.entries()].map(([date, txs]) => (
                   <section key={date}>
-                    <h2 className="flex justify-between px-2 pb-1 text-xs font-semibold text-muted">
+                    <h2 className="flex justify-between px-2 pb-2 text-xs font-normal text-muted">
                       <span>{formatDayHeading(date)}</span>
                       {!showVoided && <span className="tabular-nums">
                         {formatInr(txs.filter((t) => t.direction === "debit" && t.transactionStatus !== "failed" && t.transactionStatus !== "reversed").reduce((s, t) => s + t.amountPaise, 0))} out
@@ -211,14 +211,14 @@ export default async function TransactionsPage({ searchParams }: PageProps<"/tra
             <nav aria-label="Pages" className="flex justify-between">
               {result.page > 1 ? (
                 <Link className={secondaryButtonClass} href={withParams(params, { page: String(result.page - 1) })}>
-                  ‹ Previous
+                  Previous
                 </Link>
               ) : (
                 <span />
               )}
               {result.page < pages && (
                 <Link className={secondaryButtonClass} href={withParams(params, { page: String(result.page + 1) })}>
-                  Next ›
+                  Next
                 </Link>
               )}
             </nav>

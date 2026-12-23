@@ -13,7 +13,7 @@ export function ReasonPicker({ month, value, reasons, basePath = "/" }: { month?
       <select
         name="why"
         value={value}
-        className={`${inputClass} w-auto py-1`}
+        className={`${inputClass} w-auto max-w-56`}
         onChange={(e) => router.push(`${basePath}?${new URLSearchParams({ ...(month ? { month } : {}), why: e.target.value })}`)}
         data-testid="net-spending-why"
       >

@@ -1,6 +1,6 @@
 // Deliberately minimal: financial data is never cached. Only the offline page is stored,
 // and it says plainly that nothing can be viewed or saved while offline.
-const CACHE = "expenses-shell-v1";
+const CACHE = "expenses-shell-v2";
 const OFFLINE_URL = "/offline.html";
 
 self.addEventListener("install", (event) => {
