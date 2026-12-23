@@ -2,19 +2,20 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { Icon } from "@/components/icon";
 
 const items = [
-  { href: "/", label: "Overview", icon: "M3 12l9-8 9 8M5 10v10h5v-6h4v6h5V10" },
-  { href: "/transactions", label: "Transactions", icon: "M4 6h16M4 12h16M4 18h10" },
-  { href: "/reports", label: "Reports", icon: "M5 20V10M12 20V4M19 20v-7" },
-  { href: "/automation", label: "Automation", icon: "M4 12a8 8 0 0114-5.3M20 12a8 8 0 01-14 5.3M18 3v4h-4M6 21v-4h4" },
-  { href: "/notifications", label: "Alerts", icon: "M6 16V11a6 6 0 0112 0v5l2 2H4l2-2zM10 21h4" },
+  { href: "/", label: "Overview", icon: "overview" },
+  { href: "/transactions", label: "Transactions", icon: "transactions" },
+  { href: "/reports", label: "Reports", icon: "reports" },
+  { href: "/automation", label: "Automation", icon: "automation" },
+  { href: "/notifications", label: "Alerts", icon: "alerts" },
 ] as const;
 
 // Desktop sidebar only; on phones these are reached from the header and the Overview.
 const secondary = [
-  { href: "/budgets", label: "Budgets", icon: "M4 19h16M6 15V9M12 15V5M18 15v-3" },
-  { href: "/settings", label: "Settings", icon: "M12 8a4 4 0 100 8 4 4 0 000-8zM12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4" },
+  { href: "/budgets", label: "Budgets", icon: "budgets" },
+  { href: "/settings", label: "Settings", icon: "settings" },
 ] as const;
 
 function isActive(pathname: string, href: string) {
@@ -25,21 +26,13 @@ function isActive(pathname: string, href: string) {
 function UnreadBadge({ count }: { count: number }) {
   if (count === 0) return null;
   return (
-    <span className="ml-auto min-w-5 rounded-full bg-danger px-1.5 text-center text-[11px] font-semibold leading-5 text-white" data-testid="unread-alerts">
+    <span className="ml-auto text-xs font-medium text-brand tabular-nums" data-testid="unread-alerts">
       {count > 99 ? "99+" : count}
     </span>
   );
 }
 
 const unreadLabel = (href: string, count: number) => (href === "/notifications" && count > 0 ? `, ${count} unread` : "");
-
-function Icon({ d }: { d: string }) {
-  return (
-    <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <path d={d} />
-    </svg>
-  );
-}
 
 export function SideNav({ unreadAlerts = 0 }: { unreadAlerts?: number }) {
   const pathname = usePathname();
@@ -50,9 +43,9 @@ export function SideNav({ unreadAlerts = 0 }: { unreadAlerts?: number }) {
           key={item.href}
           href={item.href}
           aria-current={isActive(pathname, item.href) ? "page" : undefined}
-          className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-muted hover:bg-background aria-[current=page]:bg-brand aria-[current=page]:text-brand-contrast"
+          className="flex h-9 items-center gap-2.5 rounded-lg px-3 text-sm text-muted transition-colors hover:text-foreground aria-[current=page]:bg-raised aria-[current=page]:text-foreground"
         >
-          <Icon d={item.icon} />
+          <Icon name={item.icon} />
           {item.label}
           <span className="sr-only">{unreadLabel(item.href, unreadAlerts)}</span>
           {item.href === "/notifications" && <UnreadBadge count={unreadAlerts} />}
@@ -74,13 +67,13 @@ export function TabBar({ unreadAlerts = 0 }: { unreadAlerts?: number }) {
           key={item.href}
           href={item.href}
           aria-current={isActive(pathname, item.href) ? "page" : undefined}
-          className="relative flex flex-col items-center gap-0.5 py-2 text-[11px] font-medium text-muted aria-[current=page]:text-brand"
+          className="relative flex flex-col items-center gap-1 py-2.5 text-[11px] text-muted aria-[current=page]:text-brand"
         >
-          <Icon d={item.icon} />
+          <Icon name={item.icon} />
           {item.label}
           <span className="sr-only">{unreadLabel(item.href, unreadAlerts)}</span>
           {item.href === "/notifications" && unreadAlerts > 0 && (
-            <span aria-hidden className="absolute top-1 left-1/2 ml-2 min-w-4 rounded-full bg-danger px-1 text-center text-[10px] font-semibold leading-4 text-white">
+            <span aria-hidden className="absolute top-1 left-1/2 ml-2 min-w-4 rounded-full bg-brand px-1 text-center text-[10px] font-medium leading-4 text-background">
               {unreadAlerts > 99 ? "99+" : unreadAlerts}
             </span>
           )}

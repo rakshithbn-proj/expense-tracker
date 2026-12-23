@@ -14,7 +14,7 @@ const SEVERITY = {
   warning: { label: "Check", tone: "attention" },
   info: { label: "Info", tone: "info" },
 } as const;
-const linkButton = "text-sm font-medium text-brand underline";
+const linkButton = "text-sm font-medium text-brand underline-offset-2 hover:underline";
 
 function Item({ n, active }: { n: NotificationRow; active: boolean }) {
   const unread = active && !n.readAt;

@@ -21,7 +21,7 @@ export function DeviceKeyCreator({ action }: { action: (prev: KeyState, fd: Form
   return (
     <div className="flex flex-col gap-3">
       <form action={formAction} className="flex flex-wrap items-end gap-3">
-        <label className="flex flex-1 flex-col gap-1 text-xs font-medium text-muted">
+        <label className="flex flex-1 flex-col gap-1 text-xs text-muted">
           New key name
           <input name="name" required maxLength={60} placeholder="e.g. My iPhone" className={inputClass} />
         </label>
@@ -35,8 +35,8 @@ export function DeviceKeyCreator({ action }: { action: (prev: KeyState, fd: Form
         </p>
       )}
       {state.key && state.endpoint && (
-        <div className="rounded-xl border border-[color:var(--status-warning)] p-3 text-sm" data-testid="new-device-key">
-          <p className="mb-2 font-semibold">Copy this key now. It won&apos;t be shown again.</p>
+        <div className="rounded-xl border border-border p-3 text-sm" data-testid="new-device-key">
+          <p className="mb-2 font-medium">Copy this key now. It won&apos;t be shown again.</p>
           {[
             ["Key", state.key, "device-key-value"],
             ["Endpoint", state.endpoint, "device-key-endpoint"],

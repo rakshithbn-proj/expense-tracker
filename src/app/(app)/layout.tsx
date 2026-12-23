@@ -11,29 +11,36 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
 
   return (
     <div className="min-h-dvh md:flex">
-      <aside className="hidden w-60 shrink-0 flex-col gap-6 border-r border-border bg-surface p-4 md:flex">
-        <div className="px-3 pt-2 text-lg font-semibold">Expenses</div>
+      <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col gap-6 overflow-y-auto border-r border-border p-4 md:flex">
+        <div className="px-3 pt-3 text-lg font-medium">Expenses</div>
         <SideNav unreadAlerts={unreadAlerts} />
+        <div className="mt-auto flex flex-col gap-1 px-3 pb-2 text-sm text-muted">
+          <span className="truncate" title={user.email} data-testid="signed-in-as">
+            {user.email}
+          </span>
+          <form action={logout}>
+            <button type="submit" className="py-1 transition-colors hover:text-foreground">
+              Sign out
+            </button>
+          </form>
+        </div>
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex items-center justify-between bg-brand px-5 pb-4 pt-[max(1rem,env(safe-area-inset-top))] text-brand-contrast md:bg-transparent md:text-foreground">
-          <span className="text-lg font-semibold md:hidden">Expenses</span>
-          <div className="ml-auto flex items-center gap-3 text-sm">
-            <span className="hidden opacity-80 sm:inline" data-testid="signed-in-as">
-              {user.email}
-            </span>
-            <Link href="/settings" className="rounded-lg border border-current/30 px-3 py-1.5 font-medium md:hidden">
+        <header className="flex items-center justify-between px-4 pb-2 pt-[max(1rem,env(safe-area-inset-top))] md:hidden">
+          <span className="text-lg font-medium">Expenses</span>
+          <div className="ml-auto flex items-center gap-5 text-sm text-muted">
+            <Link href="/settings" className="py-2">
               Settings
             </Link>
             <form action={logout}>
-              <button type="submit" className="rounded-lg border border-current/30 px-3 py-1.5 font-medium">
+              <button type="submit" className="py-2">
                 Sign out
               </button>
             </form>
           </div>
         </header>
-        <main className="mx-auto w-full max-w-5xl flex-1 px-4 pb-28 pt-4 md:px-8 md:pb-10">{children}</main>
+        <main className="mx-auto w-full max-w-[1200px] flex-1 px-4 pb-28 pt-4 md:px-10 md:pb-16 md:pt-7">{children}</main>
       </div>
 
       <TabBar unreadAlerts={unreadAlerts} />

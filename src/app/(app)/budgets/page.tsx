@@ -1,6 +1,6 @@
 import { ActionForm } from "@/components/action-form";
 import { BudgetMeter } from "@/components/charts/budget-meter";
-import { buttonClass, Card, Definition, EmptyState, inputClass, PageHeader, secondaryButtonClass } from "@/components/ui";
+import { Card, Definition, EmptyState, inputClass, PageHeader, secondaryButtonClass } from "@/components/ui";
 import { istDate, monthOf } from "@/lib/dates";
 import { formatInr, formatMonth, formatMonthShort } from "@/lib/format";
 import { decimalToPaise } from "@/lib/money";
@@ -92,11 +92,11 @@ export default async function BudgetsPage({ searchParams }: PageProps<"/budgets"
           return (
             <Card key={target.id ?? "overall"} title={target.name}>
               {used ? <BudgetMeter label="This month" {...used} /> : <p className="text-sm text-muted">No limit set.</p>}
-              <ActionForm action={setBudgetAction} submitLabel={inForce ? "Update" : "Set limit"} buttonClassName={buttonClass} className="mt-3 flex flex-wrap items-end gap-3">
+              <ActionForm action={setBudgetAction} submitLabel={inForce ? "Update" : "Set limit"} buttonClassName={secondaryButtonClass} className="mt-3 flex flex-wrap items-end gap-3">
                 <input type="hidden" name="categoryId" value={target.id ?? ""} />
                 <input type="hidden" name="reason" value={reason ?? ""} />
                 <input type="hidden" name="fromMonth" value={month} />
-                <label className="flex flex-1 flex-col gap-1 text-xs font-medium text-muted">
+                <label className="flex flex-1 flex-col gap-1 text-xs text-muted">
                   Monthly limit (₹)
                   <input
                     name="limit"
@@ -106,7 +106,7 @@ export default async function BudgetsPage({ searchParams }: PageProps<"/budgets"
                     className={inputClass}
                   />
                 </label>
-                <label className="flex w-28 flex-col gap-1 text-xs font-medium text-muted">
+                <label className="flex w-28 flex-col gap-1 text-xs text-muted">
                   Warn at (%)
                   <input name="warnAtPercent" type="number" min={1} max={100} defaultValue={inForce?.warnAtPercent ?? 80} className={inputClass} />
                 </label>

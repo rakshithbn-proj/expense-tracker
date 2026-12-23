@@ -11,7 +11,7 @@ export type AllowanceView = { label: string; startMonth: string; startDay: numbe
 // Today's allowance for the chosen why's total budget, plus a "what if I spend this?" calculator.
 export function DailyAllowanceCard({ allowance }: { allowance: AllowanceView }) {
   return (
-    <div className="flex flex-col gap-4">
+    <div className="grid gap-6 lg:grid-cols-2 lg:items-start">
       <AllowanceRow a={allowance} />
       <Calculator allowance={allowance} />
     </div>
@@ -26,7 +26,7 @@ function AllowanceRow({ a }: { a: AllowanceView }) {
     <div data-testid="daily-allowance-row">
       <div className="flex items-baseline justify-between gap-3">
         <span className="truncate text-sm font-medium">{a.label}</span>
-        <span className="shrink-0 text-2xl font-semibold tabular-nums" data-testid="daily-allowance-left">
+        <span className="shrink-0 text-2xl font-medium tabular-nums" data-testid="daily-allowance-left">
           {formatInrWhole(Math.max(0, t.leftTodayPaise))} <span className="text-sm font-normal text-muted">left today</span>
         </span>
       </div>
@@ -80,7 +80,7 @@ function Calculator({ allowance: chosen }: { allowance: AllowanceView }) {
   const capWord = before.scope === "month" ? "daily expense cap" : "daily expense cap next month";
 
   return (
-    <div className="rounded-xl border border-border p-3">
+    <div className="rounded-xl border border-border p-4">
       <div className="mb-2 text-sm font-medium">Calculator: what if I spend this today?</div>
       <div className="flex flex-wrap gap-2">
         <input

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ActionForm } from "@/components/action-form";
+import { Icon } from "@/components/icon";
 import { buttonClass, Card, Definition, inputClass, PageHeader } from "@/components/ui";
 import { istDate } from "@/lib/dates";
 import { PAYMENT_METHODS, TRANSACTION_TYPES } from "@/lib/finance-types";
@@ -11,7 +12,7 @@ import { createManualAction } from "../actions";
 
 export const metadata = { title: "Add transaction · Expenses" };
 
-const label = "flex flex-col gap-1 text-xs font-medium text-muted";
+const label = "flex flex-col gap-1 text-xs text-muted";
 
 export default async function NewTransactionPage() {
   const user = await requireUser();
@@ -19,8 +20,9 @@ export default async function NewTransactionPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      <Link href="/transactions" className="text-sm text-muted hover:underline">
-        ‹ Transactions
+      <Link href="/transactions" className="inline-flex items-center gap-1 self-start text-sm text-muted transition-colors hover:text-foreground">
+        <Icon name="left" />
+        Transactions
       </Link>
       <PageHeader title="Add a transaction manually" />
       <Card>

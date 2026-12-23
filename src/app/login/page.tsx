@@ -9,9 +9,9 @@ export default async function LoginPage() {
 
   return (
     <main className="flex min-h-dvh items-center justify-center px-5 py-10">
-      <div className="w-full max-w-sm rounded-3xl border border-border bg-surface p-7 shadow-sm">
-        <h1 className="text-2xl font-semibold">Expenses</h1>
-        <p className="mt-1 mb-6 text-sm text-muted">Sign in to your private tracker.</p>
+      <div className="w-full max-w-sm rounded-2xl border border-border bg-surface p-8">
+        <h1 className="text-2xl font-medium">Expenses</h1>
+        <p className="mt-1 mb-6 text-sm text-muted">Sign in to your private tracker</p>
         <LoginForm />
       </div>
     </main>

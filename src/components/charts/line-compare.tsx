@@ -6,8 +6,8 @@ import { formatInr, formatInrCompact } from "@/lib/format";
 
 export type LineSeries = { name: string; values: number[]; color: "series-1" | "series-compare" };
 
-const H = 220;
-const PAD = { top: 12, right: 56, bottom: 24, left: 52 };
+const H = 260;
+const PAD = { top: 24, right: 16, bottom: 24, left: 52 };
 
 function niceMax(v: number) {
   if (v <= 0) return 100_00;
@@ -23,6 +23,7 @@ export function LineCompareChart({ series, xLabels, caption }: { series: LineSer
   const [hover, setHover] = useState<number | null>(null);
   const [wrapRef, W] = useContainerWidth<HTMLDivElement>(640);
   const tableId = useId();
+  const washId = `${tableId}-wash`;
   const length = Math.max(...series.map((s) => s.values.length), 1);
   const max = niceMax(Math.max(...series.flatMap((s) => s.values), 0));
   const innerW = W - PAD.left - PAD.right;
@@ -30,6 +31,17 @@ export function LineCompareChart({ series, xLabels, caption }: { series: LineSer
   const x = (i: number) => PAD.left + (length <= 1 ? 0 : (i / (length - 1)) * innerW);
   const y = (v: number) => PAD.top + innerH - (Math.max(0, v) / max) * innerH;
   const ticks = [0, max / 2, max];
+  // Label the first and last day, and today in between unless it would touch either.
+  const today = (series[0]?.values.length ?? 0) - 1;
+  const clear = (i: number) => i > length * 0.15 && i < length * 0.85;
+  const dayLabels = [0, clear(today) ? today : Math.floor((length - 1) / 2), length - 1];
+  // Flat at each day and level through it, so the curve never passes a day's real value.
+  const path = (values: number[]) =>
+    values.reduce((d, v, i) => {
+      if (i === 0) return `M${x(0).toFixed(1)},${y(v).toFixed(1)}`;
+      const mid = ((x(i - 1) + x(i)) / 2).toFixed(1);
+      return `${d} C${mid},${y(values[i - 1]).toFixed(1)} ${mid},${y(v).toFixed(1)} ${x(i).toFixed(1)},${y(v).toFixed(1)}`;
+    }, "");
 
   const onMove = (e: React.PointerEvent<SVGRectElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -52,28 +64,56 @@ export function LineCompareChart({ series, xLabels, caption }: { series: LineSer
           {ticks.map((t) => (
             <g key={t}>
               <line x1={PAD.left} x2={W - PAD.right} y1={y(t)} y2={y(t)} stroke="var(--grid)" strokeWidth={1} />
-              <text x={PAD.left - 8} y={y(t)} dy="0.32em" textAnchor="end" fontSize={11} fill="var(--ink-muted)" className="tabular-nums">
+              <text x={PAD.left - 8} y={y(t)} dy="0.32em" textAnchor="end" fontSize={11} fill="var(--muted)" className="tabular-nums">
                 {formatInrCompact(t)}
               </text>
             </g>
           ))}
-          {[0, Math.floor((length - 1) / 2), length - 1].map((i) => (
-            <text key={i} x={x(i)} y={H - 6} textAnchor="middle" fontSize={11} fill="var(--ink-muted)">
+          {dayLabels.map((i, n) => (
+            <text key={n} x={x(i)} y={H - 6} textAnchor={n === 0 ? "start" : n === 2 ? "end" : "middle"} fontSize={11} fill="var(--muted)">
               {xLabel(i)}
             </text>
           ))}
-          {series.map((s) => {
-            const d = s.values.map((v, i) => `${i === 0 ? "M" : "L"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
+          {today > 0 && (
+            <>
+              <linearGradient id={washId} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stopColor={`var(--${series[0].color})`} stopOpacity={0.18} />
+                <stop offset="1" stopColor={`var(--${series[0].color})`} stopOpacity={0} />
+              </linearGradient>
+              <path d={`${path(series[0].values)} L${x(today)},${y(0)} L${x(0)},${y(0)} Z`} fill={`url(#${washId})`} />
+            </>
+          )}
+          {/* The first series leads, so it is drawn last, on top. */}
+          {[...series].reverse().map((s) => {
             const last = s.values.length - 1;
+            const lead = s === series[0];
+            // Each end label sits on the outer side of its line, so the two never overlap.
+            // Below the line there must be room above the day labels; otherwise it moves up, or is
+            // left out if it would then touch the leading label.
+            const y1 = y(s.values[last] ?? 0);
+            const noRoom = y1 + 20 > PAD.top + innerH;
+            const higher = series.every((o) => o === s || (o.values[Math.min(last, o.values.length - 1)] ?? 0) < s.values[last] || (lead && o.values[last] === s.values[last]));
+            const above = higher || noRoom;
+            const leadEnd = series[0].values.length - 1;
+            const crowded = !lead && !higher && noRoom && last - leadEnd < length * 0.15 && Math.abs(y1 - y(series[0].values[leadEnd] ?? 0)) < 24;
             return (
               <g key={s.name}>
-                <path d={d} fill="none" stroke={`var(--${s.color})`} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
+                <path d={path(s.values)} fill="none" stroke={`var(--${s.color})`} strokeWidth={lead ? 2.5 : 1.5} strokeLinejoin="round" strokeLinecap="round" />
                 {last >= 0 && (
                   <>
-                    <circle cx={x(last)} cy={y(s.values[last])} r={4} fill={`var(--${s.color})`} stroke="var(--surface)" strokeWidth={2} />
-                    <text x={x(last) + 8} y={y(s.values[last])} dy="0.32em" fontSize={11} fill="var(--foreground)" className="tabular-nums">
-                      {formatInrCompact(s.values[last])}
-                    </text>
+                    {lead && <circle cx={x(last)} cy={y(s.values[last])} r={5} fill={`var(--${s.color})`} stroke="var(--background)" strokeWidth={3} />}
+                    {!crowded && (
+                      <text
+                        x={x(last)}
+                        y={y(s.values[last]) + (above ? -12 : 20)}
+                        textAnchor={last > length * 0.9 ? "end" : last < length * 0.1 ? "start" : "middle"}
+                        fontSize={12}
+                        fill={lead ? "var(--foreground)" : "var(--muted)"}
+                        className="tabular-nums"
+                      >
+                        {formatInrCompact(s.values[last])}
+                      </text>
+                    )}
                   </>
                 )}
               </g>
@@ -84,7 +124,7 @@ export function LineCompareChart({ series, xLabels, caption }: { series: LineSer
               <line x1={x(hover)} x2={x(hover)} y1={PAD.top} y2={PAD.top + innerH} stroke="var(--axis)" strokeWidth={1} />
               {series.map((s) =>
                 hover < s.values.length ? (
-                  <circle key={s.name} cx={x(hover)} cy={y(s.values[hover])} r={4} fill={`var(--${s.color})`} stroke="var(--surface)" strokeWidth={2} />
+                  <circle key={s.name} cx={x(hover)} cy={y(s.values[hover])} r={4} fill={`var(--${s.color})`} stroke="var(--background)" strokeWidth={2} />
                 ) : null,
               )}
             </g>
@@ -109,7 +149,7 @@ export function LineCompareChart({ series, xLabels, caption }: { series: LineSer
         </svg>
         {hover !== null && (
           <div
-            className="pointer-events-none absolute top-0 rounded-lg border border-border bg-surface px-3 py-2 text-xs shadow-sm"
+            className="pointer-events-none absolute top-0 rounded-lg border border-border bg-surface px-3 py-2 text-xs shadow-[0_8px_24px_rgba(0,0,0,0.12)]"
             style={{ left: `${(x(hover) / W) * 100}%`, transform: x(hover) > W / 2 ? "translateX(calc(-100% - 8px))" : "translateX(8px)" }}
           >
             <div className="mb-1 text-muted">{xLabel(hover)}</div>

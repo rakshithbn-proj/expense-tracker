@@ -29,7 +29,6 @@ export function InsightList({ result, month, startDay, categoryName }: { result:
         const change = i.changePercent === null ? "new this period" : `${Math.abs(i.changePercent)}% ${higher ? "higher" : "lower"}`;
         return (
           <li key={`${i.scope}-${i.categoryId}`} className="text-sm">
-            <span aria-hidden className="mr-1.5">{higher ? "▲" : "▼"}</span>
             <strong>{name}</strong> is {change}: {formatInr(i.currentPaise)} in days 1–{i.throughDay} of {formatMonthShort(month, startDay)}, against an average of{" "}
             {formatInr(i.averagePaise)} for the same days of {months}.
           </li>

@@ -68,7 +68,7 @@ function Table({ head, rows, foot }: { head: string[]; rows: ReactNode[][]; foot
         </tbody>
         {foot && (
           <tfoot className="max-sm:block">
-            <tr className="border-t-2 border-border font-semibold max-sm:block max-sm:py-2">
+            <tr className="border-t-2 border-border font-medium max-sm:block max-sm:py-2">
               {foot.map((c, j) => (
                 <Cell key={j} index={j} label={head[j]}>
                   {c}
@@ -83,7 +83,7 @@ function Table({ head, rows, foot }: { head: string[]; rows: ReactNode[][]; foot
 }
 
 function Cell({ index, label, children }: { index: number; label: string; children: ReactNode }) {
-  if (index === 0) return <td className="py-2 pr-3 max-sm:block max-sm:py-0.5 max-sm:pr-0 max-sm:font-semibold">{children}</td>;
+  if (index === 0) return <td className="py-2 pr-3 max-sm:block max-sm:py-0.5 max-sm:pr-0 max-sm:font-medium">{children}</td>;
   return (
     <td
       data-label={label}
@@ -140,8 +140,8 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
             }))}
             emptyText="No spending in this period."
           />
-          <p className="mt-4 text-sm font-semibold">Total {formatInr(totalSpending(items))}</p>
-          <Definition>{NET_SPENDING} A refund counts in the category of the purchase it refunds.</Definition>
+          <p className="mt-4 text-sm font-medium">Total {formatInr(totalSpending(items))}</p>
+          <Definition summary="What's included">{NET_SPENDING} A refund counts in the category of the purchase it refunds.</Definition>
         </Card>
       );
       break;
@@ -152,7 +152,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
         <>
           <Card title={`Net spending by month · ${sixMonths}`}>
             <ColumnChart caption="Net spending for each of the last six months" columns={data.monthly.map((m) => ({ label: formatMonthShort(m.month, startDay), paise: m.netSpendPaise }))} />
-            <Definition>{NET_SPENDING} The six months end with the month of the range end date.</Definition>
+            <Definition summary="What's included">{NET_SPENDING} The six months end with the month of the range end date.</Definition>
           </Card>
           <Card title="By category and month">
             {catIds.length === 0 ? (
@@ -183,7 +183,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
             }))}
             emptyText="No spending in this period."
           />
-          <Definition>
+          <Definition summary="What's included">
             {NET_SPENDING} Merchants are grouped by a normalized name (prefixes like “UPI/” and reference numbers removed). Top 25 shown.
           </Definition>
         </Card>
@@ -204,7 +204,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
             }))}
             emptyText="No spending in this period."
           />
-          <Definition>{NET_SPENDING} Spending is shown on the account or card it was paid from. Card bill payments from a bank account are not counted again.</Definition>
+          <Definition summary="What's included">{NET_SPENDING} Spending is shown on the account or card it was paid from. Card bill payments from a bank account are not counted again.</Definition>
         </Card>
       );
       break;
@@ -217,7 +217,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
         <>
           <Card title={`UPI vs cards · ${rangeLabel}`}>
             <BarList items={channels.map((g) => ({ key: g.key, label: g.key, paise: g.paise, detail: `${g.count} transactions` }))} emptyText="No spending in this period." />
-            <Definition>{NET_SPENDING} “Cards” combines credit and debit cards. “Other” includes net banking, auto-debits, cash, wallets and unknown methods.</Definition>
+            <Definition summary="What's included">{NET_SPENDING} “Cards” combines credit and debit cards. “Other” includes net banking, auto-debits, cash, wallets and unknown methods.</Definition>
           </Card>
           <Card title="By payment method">
             <BarList items={methods.map((g) => ({ key: g.key, label: METHOD_LABELS[g.key as PaymentMethod] ?? g.key, paise: g.paise }))} />
@@ -252,7 +252,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
         <>
           <Card title={`${days <= 31 ? "Daily" : "Weekly"} spending · ${rangeLabel}`}>
             <ColumnChart caption={`${days <= 31 ? "Daily" : "Weekly"} net spending`} columns={columns} />
-            <Definition>{NET_SPENDING} Ranges longer than 31 days are shown as weeks starting on the range start date.</Definition>
+            <Definition summary="What's included">{NET_SPENDING} Ranges longer than 31 days are shown as weeks starting on the range start date.</Definition>
           </Card>
           <Card title="Average by day of the week">
             <ColumnChart
@@ -349,6 +349,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
               ];
             })}
           />
+          <div className="mt-8" />
           <Table
             head={["Month", "Own-account transfers", "Card bills paid"]}
             rows={data.monthly.map((m) => [formatMonth(m.month, startDay), formatInr(m.internalTransferOutPaise), formatInr(m.cardSettlementPaidPaise)])}
@@ -415,12 +416,12 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
       for (const t of items) counts.set(t.captureMethod, (counts.get(t.captureMethod) ?? 0) + 1);
       body = (
         <Card title={`Capture coverage · ${rangeLabel}`}>
-          <p className="rounded-xl border border-[color:var(--status-warning)] p-3 text-sm">
+          <p className="rounded-xl border border-border p-3 text-sm">
             <strong>Not measurable yet.</strong> Coverage compares transactions captured automatically with the transactions on your bank and card
             statements. Statement import isn&apos;t built yet (Milestone 6), so there is nothing to compare against and no coverage figure is
             shown.
           </p>
-          <h3 className="mt-4 mb-2 text-sm font-semibold">How this period&apos;s transactions were recorded</h3>
+          <h3 className="mt-4 mb-2 text-sm font-medium">How this period&apos;s transactions were recorded</h3>
           {counts.size === 0 ? (
             <EmptyState>No transactions in this period.</EmptyState>
           ) : (
@@ -437,7 +438,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
     case "reconciliation":
       body = (
         <Card title="Reconciliation completeness">
-          <p className="rounded-xl border border-[color:var(--status-warning)] p-3 text-sm">
+          <p className="rounded-xl border border-border p-3 text-sm">
             <strong>Not available yet.</strong> Reconciliation needs imported bank and card statements (Milestone 6). Once they are imported, this report
             shows which statement lines are matched, missing from the tracker, or ambiguous.
           </p>
@@ -471,12 +472,12 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
       <form method="get" className="flex flex-wrap items-end gap-2 text-sm">
         <input type="hidden" name="r" value={report} />
         <label className="flex items-center gap-1 text-muted">
-          From <input type="date" name="from" defaultValue={from} className="rounded-lg border border-border bg-surface px-2 py-1" />
+          From <input type="date" name="from" defaultValue={from} className="h-10 rounded-[10px] border border-border bg-surface px-3 text-foreground" />
         </label>
         <label className="flex items-center gap-1 text-muted">
-          To <input type="date" name="to" defaultValue={to} className="rounded-lg border border-border bg-surface px-2 py-1" />
+          To <input type="date" name="to" defaultValue={to} className="h-10 rounded-[10px] border border-border bg-surface px-3 text-foreground" />
         </label>
-        <button type="submit" className="rounded-lg border border-border bg-surface px-3 py-1.5 font-medium">
+        <button type="submit" className="h-10 rounded-[10px] border border-border bg-surface px-4 font-medium transition-colors hover:bg-raised">
           Apply
         </button>
       </form>
