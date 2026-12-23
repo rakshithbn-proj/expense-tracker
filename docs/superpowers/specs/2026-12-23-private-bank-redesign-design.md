@@ -36,3 +36,13 @@ cards; the rest are one link away in Settings.
 
 Lint, types, unit and integration tests, the browser tests at desktop and phone sizes, and
 screenshots in dark and light.
+
+## Update: illustrations
+
+The owner missed the coloured donut, so the ranked category list became an illustration.
+
+- **By category:** a tray of 100 coins, each about 1% of spending, stacked and coloured by category. Choosing a category lifts its coins. The list beside it keeps exact amounts and links.
+- **Column charts:** pillars with a small isometric top and side. Front faces stay proportional from zero; narrow columns stay flat.
+- **Sign-in and empty states:** figures from `@lucasmarkes/hairline` (MIT), loaded on demand. Import from the package root, not `/react`, which ships all 33 figures.
+- **Colour:** `--data-1` to `--data-6` in fixed order, then `--data-other`, following Astryx's fixed categorical order. Checked for contrast and colour blindness.
+- Hallmark advises against 3D charts and donuts. The owner chose this look, so exact figures always sit beside the drawing.

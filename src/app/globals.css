@@ -18,6 +18,14 @@
   /* Charts: the accent marks the one thing that matters, neutral steps carry the rest. */
   --series-1: #a06a2c;
   --series-compare: #918e88;
+  /* Categories, in this order and never cycled; the rest share --data-other. Checked for colour blindness and contrast. */
+  --data-1: #a06a2c;
+  --data-2: #0d8a70;
+  --data-3: #7560b8;
+  --data-4: #b8506c;
+  --data-5: #2f7db3;
+  --data-6: #77822f;
+  --data-other: #918e88;
   --bar: #918e88;
   --track: rgba(27, 26, 24, 0.08);
   --grid: rgba(27, 26, 24, 0.07);
@@ -42,6 +50,13 @@
     --success: #6cc39a;
     --series-1: #e2b98a;
     --series-compare: #75736e;
+    --data-1: #c98f4a;
+    --data-2: #1f957c;
+    --data-3: #7f74d6;
+    --data-4: #c85a78;
+    --data-5: #3b8dcb;
+    --data-6: #8f9a3c;
+    --data-other: #75736e;
     --bar: #75736e;
     --track: rgba(240, 238, 234, 0.09);
     --grid: rgba(240, 238, 234, 0.07);
@@ -92,6 +107,15 @@
     outline: 2px solid var(--brand);
     outline-offset: 2px;
   }
+}
+
+/* Hairline figures sit on a card. --hairline-plate must be the colour behind the figure. */
+:root {
+  --hairline-plate: var(--surface);
+  --hairline-hi: var(--series-1);
+  --hairline-edge: color-mix(in oklab, var(--foreground) 62%, var(--surface));
+  --hairline-mid: color-mix(in oklab, var(--foreground) 38%, var(--surface));
+  --hairline-lo: color-mix(in oklab, var(--foreground) 20%, var(--surface));
 }
 
 /* Accounts drawn as payment cards. The materials are the same in light and dark. */
