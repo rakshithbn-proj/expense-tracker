@@ -154,13 +154,13 @@ describe("bank SMS parsers", () => {
   });
 
   it("reads Bank of Baroda SMS from their masked excerpts, large amounts included", () => {
-    for (const [text, small, large] of [
-      [bobUpi, "Rs.250.00", "Rs.250000.00"],
-      [bobAtm, "Rs. 2000.00", "Rs. 20000.00"],
+    for (const { text, small, large, paise } of [
+      { text: bobUpi, small: "Rs.250.00", large: "Rs.250000.00", paise: 250_000_00 },
+      { text: bobAtm, small: "Rs. 2000.00", large: "Rs. 20000.00", paise: 20_000_00 },
     ]) {
       expect(bobAlert(maskExcerpt(text))).toMatchObject({ accountLast: "4321", referenceId: null });
       const masked = maskExcerpt(text.replace(small, large).replace("1000.50", "100000.50"));
-      expect(bobAlert(masked).amountPaise).toBe(large.includes("250000") ? 250_000_00 : 20_000_00);
+      expect(bobAlert(masked).amountPaise).toBe(paise);
     }
     expect(bobAlert(maskExcerpt(bobUpi.replace("corner.shop", "9000000001"))).merchant).toBe("••••••0001@axb");
   });
@@ -184,6 +184,13 @@ describe("bank SMS parsers", () => {
   it("keeps an unknown Dr./Cr. message for review", () => {
     expect(looksLikeTransaction("Rs.90.00 Cr. to A/C XXXXXX4321 by NEFT", "JK-BOBSMS-S")).toBe(true);
     expect(looksLikeTransaction(maskExcerpt("Rs.90000.00 Cr. to A/C XXXXXX4321 by NEFT"), "JK-BOBSMS-S")).toBe(true);
+    for (const gap of ["  ", "\r\n", " \r\n "]) {
+      expect(looksLikeTransaction(`Rs.${gap}90.00 Cr. to A/C XXXXXX4321 by NEFT`, ""), JSON.stringify(gap)).toBe(true);
+      expect(looksLikeTransaction(maskExcerpt(`Rs.${gap}90000.00 Cr. to A/C XXXXXX4321 by NEFT`), ""), JSON.stringify(gap)).toBe(true);
+    }
+    for (const text of ["Rs.90.00 Cr to A/C XX4321", "Rs.90.00 Dr from A/C XX4321", "A/C XX4321 Cr. with Rs.90.00", "A/C XX4321 Dr for Rs.90.00", "Rs.90.00 deposited in A/C XX4321"]) {
+      expect(looksLikeTransaction(text, ""), text).toBe(true);
+    }
     expect(looksLikeTransaction("Consult Dr. Rao for Rs. 500 at City Clinic", "")).toBe(false);
   });
 

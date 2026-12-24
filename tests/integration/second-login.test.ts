@@ -106,6 +106,14 @@ describe("second login", () => {
     expect(await ingest(ownerId, credit, "sms:4")).toEqual({ transactionId: creditResult.transactionId, matchStatus: "matched_existing" });
   });
 
+  it("doesn't merge card emails by time: some print only the minute", async () => {
+    const email = { ...event, referenceId: null, sourceTimestamp: new Date("2026-12-20T06:30:00Z") };
+    for (const deduplicationKey of ["gmail:1", "gmail:2"]) {
+      const { matchStatus } = await ingestEvent(testDb(), ownerId, email, { captureMethod: "auto_email", deduplicationKey });
+      expect(matchStatus).toBe("created");
+    }
+  });
+
   it("keeps the logins' transactions apart", async () => {
     const second = await addSecond();
     const add = (userId: string, merchantName: string) =>

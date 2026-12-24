@@ -92,6 +92,28 @@ export async function ingestEvent(
     if (same) return { transactionId: same.id, matchStatus: "matched_existing" };
   }
 
+  // The same SMS again when either copy has lost its reference to masking: the bank's exact time
+  // identifies it. SMS only, because card emails may print just the minute.
+  if (e.sourceTimestamp && opts.captureMethod === "auto_sms") {
+    const [same] = await db
+      .select({ id: transactions.id })
+      .from(transactions)
+      .where(
+        and(
+          eq(transactions.userId, userId),
+          account ? eq(transactions.financialAccountId, account.id) : isNull(transactions.financialAccountId),
+          eq(transactions.captureMethod, "auto_sms"),
+          eq(transactions.sourceTimestamp, e.sourceTimestamp),
+          eq(transactions.direction, e.direction),
+          eq(reportedAmount, paiseToDecimal(e.amountPaise)),
+          e.referenceId ? isNull(transactions.referenceId) : undefined,
+          isNull(transactions.voidedAt),
+        ),
+      )
+      .limit(1);
+    if (same) return { transactionId: same.id, matchStatus: "matched_existing" };
+  }
+
   // A transaction already recorded another way (manual entry, another source) that looks like this one.
   const reviewReasons = [...e.uncertain];
   let possibleDuplicate = false;

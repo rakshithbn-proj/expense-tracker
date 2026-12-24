@@ -4,6 +4,7 @@ import { deviceKeys, financialAccounts, sourceHealth, transactionSources, transa
 import { captureCapabilities } from "@/server/capture/capabilities";
 import { DomainError } from "@/server/errors";
 import { processQueue } from "@/server/ingestion/gmail/service";
+import { maskExcerpt } from "@/server/ingestion/mask";
 import { enqueueSource, resetForRetry } from "@/server/ingestion/queue";
 import {
   authenticateDeviceKey,
@@ -237,6 +238,43 @@ describe("Bank of Baroda SMS", () => {
     expect(second.transactionId).toBe(first.transactionId);
     expect(await txs()).toHaveLength(1);
     expect((await sources()).map((s) => s.matchStatus).sort()).toEqual(["created", "matched_existing"]);
+  });
+
+  // Masked text has no reference, so the bank's exact time identifies the payment.
+  it.each([
+    ["masked + masked", [maskExcerpt(upi()), maskExcerpt(upi())]],
+    ["masked + raw", [maskExcerpt(upi()), upi()]],
+    ["raw + masked", [upi(), maskExcerpt(upi())]],
+    ["masked + masked + raw", [maskExcerpt(upi()), maskExcerpt(upi()), upi()]],
+  ])("records one payment from copies of one SMS: %s", async (_name, texts) => {
+    const results = [];
+    for (const [i, text] of texts.entries()) results.push(await send(text, `J${i}-BOBSMS-S`));
+    expect(new Set(results.map((r) => r.transactionId)).size).toBe(1);
+    expect(results.every((r) => r.status === "captured")).toBe(true);
+    expect(await txs()).toHaveLength(1);
+  });
+
+  it("records one payment when two kept copies are retried", async () => {
+    for (const id of ["sms:a", "sms:b"]) {
+      await enqueueSource(testDb(), { userId, sourceType: "shortcut", sourceIdentifier: deviceSourceIdentifier(keyId), sourceMessageId: id, payload: { kind: "sms", excerpt: maskExcerpt(upi()) } }, now);
+    }
+    await testDb().update(transactionSources).set({ parseStatus: "unrecognized" });
+    await resetForRetry(testDb(), userId, "all-failed", now);
+    await processQueue(testDb(), { config: null, now: () => now });
+    expect((await sources()).map((s) => s.parseStatus)).toEqual(["parsed", "parsed"]);
+    expect(await txs()).toHaveLength(1);
+  });
+
+  it("keeps payments apart by reference in the same second, and by time without one", async () => {
+    await send(upi());
+    await send(upi().replace("600000000001", "600000000003"));
+    expect(await txs()).toHaveLength(2);
+    await send(maskExcerpt(upi().replace("06:50:54", "06:50:55")));
+    expect(await txs()).toHaveLength(3);
+  });
+
+  it.each(["Rs.  90.00", "Rs.\r\n90.00", "Rs.  90000.00"])("keeps an unknown format with %j for review", async (amount) => {
+    expect((await send(`${amount} Cr. to A/C XXXXXX4321 by NEFT`)).status).toBe("needs_review");
   });
 
   it("records one ATM withdrawal, on the same account as UPI payments", async () => {

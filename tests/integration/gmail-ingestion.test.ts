@@ -277,6 +277,12 @@ describe("isolation and privacy", () => {
 
   it("masks long numbers in excerpts but keeps amounts readable", () => {
     expect(maskExcerpt("Rs. 1,000.00 ref 665551359923 card 4321")).toBe("Rs. 1,000.00 ref ••••••••9923 card 4321");
+    expect(maskExcerpt("Rs.25000.00 INR  250000 Rs.\r\n90000.00 ₹123456789")).toBe("Rs.25000.00 INR  250000 Rs.\r\n90000.00 ₹123456789");
+  });
+
+  it("masks a card or account number even right after a currency", () => {
+    expect(maskExcerpt("INR 4111111111111111")).toBe("INR ••••••••••••1111");
+    expect(maskExcerpt("Total in INR\r\n1234567890 is the account")).toBe("Total in INR\r\n••••••7890 is the account");
   });
 
   it("never keeps any digit of an OTP, PIN or password", () => {

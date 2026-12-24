@@ -54,9 +54,9 @@ export function cleanMerchant(s: string): string | null {
 export function looksLikeTransaction(text: string, subject: string): boolean {
   const s = `${subject} ${text}`;
   return (
-    /(?:₹|\bRs\.?|\bINR)\s?\d/i.test(s) &&
-    // "Dr." and "Cr." only as debit and credit ("Dr. from"), not as a doctor ("Dr. Rao").
-    /\b(?:debited|credited|spent|transaction|txn|payment|paid|withdrawn|refund|reversed|purchase|swiped|used|[DC]r\.\s*(?:from|to|by|in))\b/i.test(s)
+    /(?:₹|\bRs\.?|\bINR)\s*\d/i.test(s) &&
+    // "Dr" and "Cr" only as debit and credit ("Dr. from"), not as a doctor ("Dr. Rao").
+    /\b(?:debited|credited|spent|transaction|txn|payment|paid|withdrawn|refund|reversed|purchase|swiped|used|deposited|[DC]r(?:\.\s*|\s+)(?:from|to|by|in|with|for))\b/i.test(s)
   );
 }
 
