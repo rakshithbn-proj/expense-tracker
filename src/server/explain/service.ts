@@ -1,5 +1,6 @@
 import "server-only";
-import { and, asc, eq, gte, inArray, isNull, lte, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNull, lte, notExists, notInArray, or, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { addDays, istDate } from "@/lib/dates";
 import type { PaymentMethod } from "@/lib/finance-types";
 import { formatDate, formatInr } from "@/lib/format";
@@ -9,10 +10,8 @@ import type { Database } from "@/server/db/client";
 import { categories, explainSettings, transactions, users } from "@/server/db/schema";
 import { DomainError, NotFoundError } from "@/server/errors";
 import type { Executor } from "@/server/finance/db-types";
-import { normalizeMerchant } from "@/server/finance/merchant";
 import { lookups } from "@/server/finance/reports-service";
 import { correctTransaction, type TransactionDto } from "@/server/finance/transactions-service";
-import { matchCategoryFor } from "@/server/sharing/service";
 
 // "Explain" prompts: the user's iPhone asks them why each new payment was made and how to
 // categorise it. The app keeps the schedule; the phone only asks "is anything due?" whenever
@@ -49,19 +48,23 @@ export function lastSlotAtOrBefore(now: Date, slots: number[]): Date {
   throw new Error("No slot times");
 }
 
+const originals = alias(transactions, "originals");
+
 // Payments worth asking about: real spending debits not yet explained. Card bills, own-account
 // transfers, income and the like aren't spending, so they're never asked about. A reviewed
 // login's cash withdrawals are, though they don't count as spending either.
-function askable(userId: string, askFrom: Date, isReviewed: boolean) {
+async function askable(db: Executor, userId: string, now: Date, t: typeof transactions | typeof originals = transactions) {
+  const { askFrom } = await getExplainSettings(db, userId, now);
+  const [user] = await db.select({ reviewerId: users.reviewerId }).from(users).where(eq(users.id, userId));
   return and(
-    eq(transactions.userId, userId),
-    isNull(transactions.voidedAt),
-    isNull(transactions.explainedAt),
-    eq(transactions.isSample, false),
-    eq(transactions.direction, "debit"),
-    inArray(transactions.transactionType, isReviewed ? ["purchase", "fee", "cash_withdrawal"] : ["purchase", "fee"]),
-    notInArray(transactions.transactionStatus, ["failed", "reversed"]),
-    gte(transactions.createdAt, askFrom),
+    eq(t.userId, userId),
+    isNull(t.voidedAt),
+    isNull(t.explainedAt),
+    eq(t.isSample, false),
+    eq(t.direction, "debit"),
+    inArray(t.transactionType, user?.reviewerId ? ["purchase", "fee", "cash_withdrawal"] : ["purchase", "fee"]),
+    notInArray(t.transactionStatus, ["failed", "reversed"]),
+    gte(t.createdAt, askFrom),
   );
 }
 
@@ -127,21 +130,27 @@ function describe(item: Omit<ExplainItem, "label">, now: Date): string {
   return [formatInr(item.amountPaise), item.merchant, method, item.account, `${dayLabel} ${timeFmt.format(item.when)}`].filter(Boolean).join(" · ");
 }
 
-// Every payment waiting for an answer in one login, oldest first.
+// Every payment waiting for an answer in one login, oldest first. `askedThrough` leaves out
+// copies whose original is waiting in that login: answering the original answers them too.
 export async function listToExplain(
   db: Executor,
   userId: string,
   now = new Date(),
   limit = 200,
-  options: { skipCopies?: boolean } = {},
+  options: { askedThrough?: string } = {},
 ): Promise<ExplainItem[]> {
-  const settings = await getExplainSettings(db, userId, now);
-  const [user] = await db.select({ reviewerId: users.reviewerId }).from(users).where(eq(users.id, userId));
+  const waiting = await askable(db, userId, now);
+  const originalWaiting = options.askedThrough
+    ? db
+        .select({ id: originals.id })
+        .from(originals)
+        .where(and(eq(originals.id, transactions.copiedFromId), await askable(db, options.askedThrough, now, originals)))
+    : undefined;
   const [rows, names] = await Promise.all([
     db
       .select()
       .from(transactions)
-      .where(and(askable(userId, settings.askFrom, !!user?.reviewerId), options.skipCopies ? isNull(transactions.copiedFromId) : undefined))
+      .where(and(waiting, originalWaiting && notExists(originalWaiting)))
       .orderBy(asc(transactions.createdAt))
       .limit(limit),
     lookups(db, userId),
@@ -165,12 +174,13 @@ export async function listToExplain(
 }
 
 // What the Shortcut asks: the reviewer's own payments and those of the logins they review, oldest
-// first. A reviewed login's copies are left out: answering the original answers them too.
+// first. A shared payment is asked once: for the original, or for its copy when the original
+// isn't waiting (already answered, voided, or not something the reviewer is asked about).
 export async function listForReviewer(db: Executor, reviewerId: string, now = new Date(), limit = 200): Promise<ExplainItem[]> {
   const items = await listToExplain(db, reviewerId, now, limit);
   const reviewed = await db.select({ id: users.id, displayName: users.displayName }).from(users).where(eq(users.reviewerId, reviewerId));
   for (const user of reviewed) {
-    const theirs = await listToExplain(db, user.id, now, limit, { skipCopies: true });
+    const theirs = await listToExplain(db, user.id, now, limit, { askedThrough: reviewerId });
     items.push(...theirs.map((i) => ({ ...i, label: [user.displayName, i.label].filter(Boolean).join(" · ") })));
   }
   return items.sort((a, b) => a.capturedAt.getTime() - b.capturedAt.getTime()).slice(0, limit);
@@ -220,7 +230,6 @@ type Answer = { categoryId?: string; categoryName?: string; reason?: string | nu
 
 // Saves the user's answer: category (by id from the app, or by name from the Shortcut) and an
 // optional reason. Uses the normal audited correction path; "remember" creates a merchant rule.
-// A linked copy in another login gets the same answer, unless it's been answered there.
 export async function explainTransaction(
   db: Database,
   userId: string,
@@ -229,7 +238,7 @@ export async function explainTransaction(
   options: { onlyUnanswered?: boolean } = {},
 ): Promise<TransactionDto> {
   return db.transaction(async (tx) => {
-    // The original is locked before its copy, the same order as everything else that changes both.
+    // Locked, so an answer being saved elsewhere at this moment is seen.
     const [row] = await tx
       .select()
       .from(transactions)
@@ -255,28 +264,16 @@ export async function explainTransaction(
     }
     if (!categoryId) throw new DomainError("category_required", "Choose a category.");
 
-    const saved = await saveAnswer(tx, row, categoryId, answer);
-    const [copy] = await tx
-      .select()
-      .from(transactions)
-      .where(and(eq(transactions.copiedFromId, id), isNull(transactions.voidedAt), isNull(transactions.explainedAt)))
-      .for("no key update");
-    if (copy) await saveAnswer(tx, copy, (await matchCategoryFor(tx, copy.userId, categoryId))!, answer);
-    return saved;
+    const result = await correctTransaction(tx, userId, id, {
+      categoryId,
+      reason: answer.reason?.trim() || null,
+      markExplained: true,
+      // Being uncategorised was the only thing to review, and it's now answered.
+      markReviewed: row.reviewReason === "uncategorized" ? true : undefined,
+      createRule: answer.remember && !!row.merchantNormalized ? true : undefined,
+    });
+    return result.transaction;
   });
-}
-
-async function saveAnswer(tx: Executor, row: typeof transactions.$inferSelect, categoryId: string, answer: Answer) {
-  const result = await correctTransaction(tx, row.userId, row.id, {
-    categoryId,
-    reason: answer.reason?.trim() || null,
-    markExplained: true,
-    // Being uncategorised was the only thing to review, and it's now answered.
-    markReviewed: row.reviewReason === "uncategorized" ? true : undefined,
-    // A rule needs at least 2 characters to match on; without them the answer is still saved.
-    createRule: answer.remember && (normalizeMerchant(row.merchantNormalized)?.length ?? 0) >= 2 ? true : undefined,
-  });
-  return result.transaction;
 }
 
 // An answer from the Shortcut: only for payments it's asked about, and never over an answer that

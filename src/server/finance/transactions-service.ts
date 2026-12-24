@@ -18,7 +18,7 @@ import { recordAudit } from "@/server/audit";
 import type { Database } from "@/server/db/client";
 import { auditEvents, financialAccounts, transactions } from "@/server/db/schema";
 import { DomainError, NotFoundError } from "@/server/errors";
-import { copyToSharedLogin, markCopyReversed, retypeCopy } from "@/server/sharing/service";
+import { copyToSharedLogin, markCopyReversed, matchCategoryFor, retypeCopy } from "@/server/sharing/service";
 import { summarize, type LedgerTransaction, type ParentInfo, type PeriodSummary } from "./accounting";
 import { assertCategoryOwned, getSystemCategoryId } from "./categories-service";
 import type { Executor } from "./db-types";
@@ -611,7 +611,28 @@ export async function correctTransaction(db: Executor, userId: string, id: strin
         reason: after.reason ?? undefined,
       });
     }
+    if (patch.markExplained) await answerCopy(tx, after, !!patch.createRule);
     return { transaction: toDto(after), ruleId: rule?.id ?? null };
+  });
+}
+
+// Gives a payment's answer (category and why) to its linked copy in another login, unless it's
+// been answered there. Call after updating the original, so its row is locked before the copy.
+async function answerCopy(tx: Executor, original: Row, remember: boolean) {
+  const [copy] = await tx
+    .select()
+    .from(transactions)
+    .where(and(eq(transactions.copiedFromId, original.id), isNull(transactions.voidedAt), isNull(transactions.explainedAt)))
+    .for("no key update");
+  if (!copy) return;
+  const categoryId = (await matchCategoryFor(tx, copy.userId, original.categoryId)) ?? copy.categoryId;
+  await correctTransaction(tx, copy.userId, copy.id, {
+    categoryId,
+    reason: original.reason,
+    markExplained: true,
+    markReviewed: categoryId && copy.reviewReason === "uncategorized" ? true : undefined,
+    // The copy may have been renamed to something a rule can't match on: the answer still counts.
+    createRule: remember && categoryId && (normalizeMerchant(copy.merchantNormalized)?.length ?? 0) >= 2 ? true : undefined,
   });
 }
 

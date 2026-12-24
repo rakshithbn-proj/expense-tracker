@@ -34,8 +34,10 @@ minutes after a skip. It's the review step, done on the phone.
   transaction is marked reviewed.
 - **Reviewed logins:** the Shortcut also gets the waiting payments of logins its owner reviews
   (`users.reviewer_id`), cash withdrawals included, on the owner's schedule, labelled with that
-  person's name. A payment on a shared account is asked once and the answer is saved in both
-  logins, unless the other login has already answered it. Nothing flows the other way.
+  person's name. A payment on a shared account is asked once and the answer, given in the
+  Shortcut or the app, is saved in both logins unless the other login has already answered it.
+  If the original isn't waiting (e.g. voided, or a cash withdrawal), its copy is asked about
+  instead, and that answer stays in the other login. Nothing flows back to the owner.
 - **Device key scope widened, minimally:** besides submitting, a key can read only the
   payments waiting to be explained (amount, payee, account label, time) plus category names,
   and answer only those. Endpoint `GET/POST /api/ingest/explain`.

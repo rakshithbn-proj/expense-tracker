@@ -5,7 +5,7 @@ import { NotFoundError } from "@/server/errors";
 import { explainAsReviewer, explainTransaction, getExplainSettings, listForReviewer, listToExplain, takeDuePrompt, updateExplainSettings } from "@/server/explain/service";
 import { createAccount } from "@/server/finance/accounts-service";
 import { createCategory, listCategories } from "@/server/finance/categories-service";
-import { correctTransaction, createTransaction, summarizeMonth, voidTransaction, type CreateTransactionInput } from "@/server/finance/transactions-service";
+import { correctTransaction, createTransaction, restoreTransaction, summarizeMonth, voidTransaction, type CreateTransactionInput } from "@/server/finance/transactions-service";
 import { shareAccount } from "@/server/sharing/service";
 import { createOwner, createReviewedUser } from "@/server/users";
 import { closeTestDb, resetDb, testDb } from "../support/db";
@@ -68,13 +68,47 @@ describe("what the reviewer is asked", () => {
     const cash = { transactionType: "cash_withdrawal", merchantName: "ATM", paymentMethod: "cash" } as const;
     await capture(ownerId, 1, cash);
     const withdrawal = await capture(secondId, 2, cash);
-    await captureShared(3, cash);
     expect(await waitingIds(ownerId)).toEqual([withdrawal.id]);
 
     const before = await summarizeMonth(testDb(), secondId, "2026-12");
     await explainAsReviewer(testDb(), ownerId, withdrawal.id, { categoryName: "Shopping", reason: "Market" });
     expect(await row(withdrawal.id)).toMatchObject({ transactionType: "cash_withdrawal", reason: "Market", explainedAt: expect.any(Date) });
     expect((await summarizeMonth(testDb(), secondId, "2026-12")).netSpendPaise).toBe(before.netSpendPaise);
+  });
+
+  it("asks once about a cash withdrawal on the shared account, for the second login", async () => {
+    const t = await captureShared(1, { transactionType: "cash_withdrawal", merchantName: "ATM" });
+    const { id: copyId } = await copyOf(t.id);
+    const items = await listForReviewer(testDb(), ownerId, at(60));
+    expect(items.map((i) => i.id)).toEqual([copyId]);
+    expect(items[0].label).toMatch(/^Dad · ₹/);
+
+    await explainAsReviewer(testDb(), ownerId, copyId, { categoryName: "Shopping", reason: "Market" });
+    expect(await row(copyId)).toMatchObject({ transactionType: "cash_withdrawal", categoryId: await categoryId(secondId, "Shopping"), reason: "Market" });
+    expect(await row(t.id)).toMatchObject({ categoryId: null, reason: null, explainedAt: null });
+    expect(await waitingIds(ownerId)).toEqual([]);
+  });
+
+  it("asks about a copy only once its original isn't waiting", async () => {
+    const voided = await captureShared(1);
+    const retyped = await captureShared(2);
+    const waiting = await captureShared(3);
+    expect(await waitingIds(ownerId)).toEqual([voided.id, retyped.id, waiting.id]);
+
+    await voidTransaction(testDb(), ownerId, voided.id, "not mine");
+    await correctTransaction(testDb(), ownerId, retyped.id, { transactionType: "investment" });
+    const [voidedCopy, retypedCopy] = [await copyOf(voided.id), await copyOf(retyped.id)];
+    expect(await waitingIds(ownerId)).toEqual([voidedCopy.id, retypedCopy.id, waiting.id]);
+
+    await explainAsReviewer(testDb(), ownerId, voidedCopy.id, { categoryName: "Shopping" });
+    expect(await row(voided.id)).toMatchObject({ categoryId: null, explainedAt: null });
+
+    // Answered while its copy was voided, so the copy missed the answer.
+    const { id: missedId } = await copyOf(waiting.id);
+    await voidTransaction(testDb(), secondId, missedId, "mistake");
+    await explainAsReviewer(testDb(), ownerId, waiting.id, { categoryName: "Shopping" });
+    await restoreTransaction(testDb(), secondId, missedId);
+    expect(await waitingIds(ownerId)).toEqual([retypedCopy.id, missedId]);
   });
 
   it("offers each item the categories of the login it belongs to", async () => {
@@ -90,13 +124,13 @@ describe("what the reviewer is asked", () => {
   });
 
   it("counts both logins in one batch of at most 20", async () => {
-    // Copies are asked through the owner's payment, so they mustn't use up the second login's places.
-    for (let i = 0; i < 20; i++) await captureShared(i, { transactionType: i < 8 ? "purchase" : "cash_withdrawal", merchantName: `Shop ${i}` });
-    for (let i = 20; i < 34; i++) await capture(secondId, i, { merchantName: `Stall ${i}` });
+    // Hidden copies mustn't use up places: these are asked through the owner's payments.
+    for (let i = 0; i < 8; i++) await captureShared(i, { merchantName: `Shop ${i}` });
+    for (let i = 8; i < 24; i++) await capture(secondId, i, { merchantName: `Stall ${i}` });
     const prompt = await takeDuePrompt(testDb(), ownerId, at(60), { manual: true });
     expect(prompt?.title).toBe("20 payments to explain");
     expect(prompt?.items.map((i) => i.userId)).toEqual([...Array(8).fill(ownerId), ...Array(12).fill(secondId)]);
-    expect(prompt?.items.at(-1)?.merchant).toBe("Stall 31");
+    expect(prompt?.items.at(-1)?.merchant).toBe("Stall 19");
   });
 
   it("follows the reviewer's schedule, not the second login's", async () => {
@@ -224,6 +258,51 @@ describe("answering", () => {
     const saved = await rules();
     expect(saved.map((r) => r.userId).sort()).toEqual([ownerId, secondId].sort());
     for (const r of saved) expect(r).toMatchObject({ matchValue: "CORNER SHOP", reason: "Home Expense", categoryId: await categoryId(r.userId, "Shopping") });
+  });
+
+  it("saves an answer given on the transaction page in both logins", async () => {
+    const t = await captureShared(1);
+    const before = await copyOf(t.id);
+    const shopping = await categoryId(ownerId, "Shopping");
+    // Not an answer, so it stays in the owner's login.
+    await correctTransaction(testDb(), ownerId, t.id, { categoryId: shopping, notes: "Mine" });
+    expect(await copyOf(t.id)).toEqual(before);
+
+    await correctTransaction(testDb(), ownerId, t.id, { categoryId: shopping, reason: "Gift", markExplained: true, amountPaise: 200_00, transactionType: "fee", merchantName: "Renamed" });
+    expect(await row(t.id)).toMatchObject({ amount: "200.00", transactionType: "fee", reason: "Gift" });
+    expect(await copyOf(t.id)).toEqual({
+      ...before,
+      categoryId: await categoryId(secondId, "Shopping"),
+      categorySource: "user",
+      reason: "Gift",
+      explainedAt: expect.any(Date),
+      needsReview: false,
+      reviewReason: null,
+      updatedAt: expect.any(Date),
+    });
+  });
+
+  it("keeps the copy's own answer when the original is answered on the transaction page", async () => {
+    const t = await captureShared(1);
+    await explainTransaction(testDb(), secondId, (await copyOf(t.id)).id, { categoryName: "Shopping", reason: "Theirs" });
+    const answered = await copyOf(t.id);
+    await correctTransaction(testDb(), ownerId, t.id, { reason: "Mine", markExplained: true });
+    expect(await copyOf(t.id)).toEqual(answered);
+  });
+
+  it("keeps the copy's category and review flag when the why comes without a category", async () => {
+    const [first, second] = [await captureShared(1), await captureShared(2)];
+    const shopping = await categoryId(secondId, "Shopping");
+    await correctTransaction(testDb(), secondId, (await copyOf(first.id)).id, { categoryId: shopping });
+    for (const t of [first, second]) await correctTransaction(testDb(), ownerId, t.id, { categoryId: null, reason: "Gift", markExplained: true });
+    expect(await copyOf(first.id)).toMatchObject({ categoryId: shopping, reason: "Gift", needsReview: false });
+    expect(await copyOf(second.id)).toMatchObject({ categoryId: null, reason: "Gift", needsReview: true, reviewReason: "uncategorized" });
+  });
+
+  it("reports a payee name too short for a rule on the payment being answered", async () => {
+    const t = await captureShared(1, { merchantName: "X" });
+    await expect(explainTransaction(testDb(), ownerId, t.id, { categoryName: "Shopping", remember: true })).rejects.toThrow(/at least 2/);
+    for (const r of [await row(t.id), await copyOf(t.id)]) expect(r).toMatchObject({ explainedAt: null, categoryId: null });
   });
 
   it("saves the answer without a rule where the payee has no usable name", async () => {
