@@ -2,6 +2,7 @@ import { and, asc, eq } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { auditEvents, categories, financialAccounts, transactions, users } from "@/server/db/schema";
 import { createAccount } from "@/server/finance/accounts-service";
+import { explainTransaction } from "@/server/explain/service";
 import { createCategory, listCategories } from "@/server/finance/categories-service";
 import { upsertRule } from "@/server/finance/rules-service";
 import {
@@ -79,7 +80,7 @@ const accountFor = async (userId: string, institutionName: string, maskedIdentif
 beforeEach(async () => {
   await resetDb();
   ownerId = (await createOwner(testDb(), "owner@example.com", "a-long-test-password")).id;
-  secondId = (await createReviewedUser(testDb(), { email: "second@example.com", reviewerEmail: "owner@example.com", displayName: "Dad" })).id;
+  secondId = (await createReviewedUser(testDb(), { email: "second@example.com", reviewerEmail: "owner@example.com", displayName: "Sam" })).id;
   shared = await accountFor(ownerId, "Example Bank", "4321");
   other = await accountFor(ownerId, "Other Bank", "8765");
   card = await accountFor(ownerId, "Other Bank", "1111", "credit_card");
@@ -180,6 +181,64 @@ describe("new payments on a shared account", () => {
     const source = await add({ transactionType: "card_settlement" });
     expect(source.needsReview).toBe(true);
     expect(await copyOf(source.id)).toMatchObject({ transactionType: "card_settlement", needsReview: false, reviewReason: null });
+  });
+});
+
+describe("possible duplicates", () => {
+  const DUPLICATE = "possible duplicate of a transaction already recorded";
+
+  it("keeps the warning when the owner's typed payment and its bank alert are both copied", async () => {
+    await share();
+    const typed = await add();
+    const alert = await ingestEvent(testDb(), ownerId, event, { captureMethod: "auto_email", deduplicationKey: "gmail:1" });
+    expect(alert.matchStatus).toBe("possible_duplicate");
+    expect(await copyOf(alert.transactionId)).toMatchObject({ needsReview: true, reviewReason: `${DUPLICATE}; uncategorized` });
+    expect((await copyOf(typed.id)).reviewReason).toBe("uncategorized");
+
+    // Answering says what it was for, not whether it's a duplicate.
+    const shopping = (await listCategories(testDb(), ownerId)).find((c) => c.name === "Shopping")!.id;
+    await explainTransaction(testDb(), ownerId, alert.transactionId, { categoryId: shopping, reason: "Gift" });
+    const answered = await copyOf(alert.transactionId);
+    expect(answered).toMatchObject({ reason: "Gift", needsReview: true });
+    expect(answered.reviewReason).toContain(DUPLICATE);
+
+    // Voids stay local, so the warning is what tells the second login.
+    await voidTransaction(testDb(), ownerId, typed.id, "duplicate");
+    expect(await copyOf(alert.transactionId)).toEqual(answered);
+    expect((await copyOf(typed.id)).voidedAt).toBeNull();
+  });
+
+  it("keeps the warning on past payments, without the owner's other reasons", async () => {
+    await add({ transactionType: "card_settlement" });
+    const alert = await ingestEvent(testDb(), ownerId, { ...event, transactionType: "card_settlement" }, { captureMethod: "auto_email", deduplicationKey: "gmail:1" });
+    expect((await row(alert.transactionId)).reviewReason).toBe(`${DUPLICATE}; transfer side not matched`);
+    await share();
+    expect(await copyOf(alert.transactionId)).toMatchObject({ needsReview: true, reviewReason: DUPLICATE });
+  });
+
+  it("flags a copy of a payment the second login already has", async () => {
+    const theirs = await accountFor(secondId, "Example Bank", "4321");
+    await share();
+    const farm = await createCategory(testDb(), ownerId, { name: "Farm" });
+    const own = await add({ financialAccountId: theirs, transactionDate: "2026-12-09" }, false, secondId);
+    await correctTransaction(testDb(), secondId, own.id, { amountPaise: 200_00 });
+    const source = await add({ categoryId: farm.id });
+    expect(await copyOf(source.id)).toMatchObject({ needsReview: true, reviewReason: DUPLICATE });
+    expect(source.needsReview).toBe(false);
+
+    for (const different of [{ amountPaise: 451_00 }, { transactionDate: "2026-12-11" }, { direction: "credit", transactionType: "income" }] as const) {
+      const other = await add({ categoryId: farm.id, ...different });
+      expect(await copyOf(other.id)).toMatchObject({ needsReview: false, reviewReason: null });
+    }
+    await voidTransaction(testDb(), secondId, own.id, "typed twice");
+    expect((await copyOf((await add({ categoryId: farm.id })).id)).needsReview).toBe(false);
+  });
+
+  it("doesn't flag two equal payments copied from the owner", async () => {
+    const past = [await add(), await add()];
+    await share();
+    const later = [await add(), await add()];
+    for (const t of [...past, ...later]) expect((await copyOf(t.id)).reviewReason).toBe("uncategorized");
   });
 });
 

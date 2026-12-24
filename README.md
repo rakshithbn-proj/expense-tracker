@@ -140,6 +140,17 @@ ls -lh ~/expense-tracker-backups
 
 The file should be there and not be 0 bytes. It holds all your data, so keep it private.
 
+To go back to that backup later, stop the app, restore, and start it again. **This replaces all
+the current data**, so anything recorded after the backup is lost.
+
+```sh
+docker compose stop web worker
+docker compose exec -T db pg_restore --clean --if-exists --no-owner --single-transaction -U expense -d expense_tracker < ~/expense-tracker-backups/before-second-login.dump
+docker compose up -d
+```
+
+If `pg_restore` prints an error, nothing was changed.
+
 **2. Create the login.**
 
 ```sh
@@ -169,6 +180,7 @@ Each copy stays linked to its original, but it belongs to the second login:
 - When the tracker itself pairs a payment with its reversal, a card bill or an own-account
   transfer, the copy's status or type follows. Nothing else does.
 - Nothing goes from the second login back to the first.
+- A payment the second login already has is copied too, marked as a possible duplicate to review.
 
 To send bank SMS from that person's Android phone, follow
 [docs/setup/android-sms.md](docs/setup/android-sms.md).

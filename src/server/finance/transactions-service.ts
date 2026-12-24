@@ -149,6 +149,8 @@ async function assertAccountOwned(db: Executor, userId: string, accountId: strin
 }
 
 const SPENDING_TYPES: TransactionType[] = ["purchase", "fee"];
+// Rules only file these under a category; they don't make a refund or withdrawal count as spending.
+const RULE_TYPES: TransactionType[] = [...SPENDING_TYPES, "refund", "cash_withdrawal"];
 
 // The single entry point for new transactions, used by manual entry, the sample seed and
 // (from Milestone 4) every automatic capture source. Re-submitting the same deduplication
@@ -183,7 +185,7 @@ export async function createTransaction(
     // A rule that also carries a "why" answers the payment completely, so the iPhone Explain
     // prompt skips it.
     let ruleReason: string | null = null;
-    if (!categoryId && (SPENDING_TYPES.includes(input.transactionType) || input.transactionType === "refund")) {
+    if (!categoryId && RULE_TYPES.includes(input.transactionType)) {
       const rule = matchCategoryRule(await loadActiveRules(tx, userId), {
         merchantNormalized,
         originalDescription: input.originalDescription,

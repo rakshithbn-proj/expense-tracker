@@ -8,7 +8,7 @@ payment appears in the tracker.
 |---|---|
 | UPI payment, ATM withdrawal | Saves it |
 | Anything else that looks like a payment, including money coming in | Keeps it for 7 days, with long numbers masked, under **Automation → Needs a look** |
-| OTP | The filter you add below keeps it on the phone. If one gets through, the tracker ignores it |
+| OTP | The filter you add below keeps it on the phone. If one gets through, the tracker ignores most of them; the rest wait under **Needs a look** with the code hidden or masked |
 | Any other bank message | Ignores it; nothing is kept |
 | SMS from anyone else | Never leaves the phone |
 
@@ -199,6 +199,10 @@ keeps trying for nearly three hours, then gives up; add those payments by hand.
 1. Sign in to the second login on any device.
 2. Open **Settings → Phone keys**.
 3. Next to "Android phone", tap **Revoke**. The phone can't send anything from that moment.
+
+When changing phones, revoke the old key even if you restored the app from a backup: the backup
+has the same key in it, so the old phone could still send. Then create a new key (step 5) and put
+it in the **Headers** line on the new phone (step 6).
 
 The key is stored inside the forwarder app. Never share a screenshot of the rule, or a file made
 with the app's **Export** button: both can contain the key.

@@ -41,7 +41,7 @@ const waitingIds = async (userId: string) => (await listForReviewer(testDb(), us
 beforeEach(async () => {
   await resetDb();
   ownerId = (await createOwner(testDb(), "owner@example.com", "a-long-test-password")).id;
-  secondId = (await createReviewedUser(testDb(), { email: "second@example.com", reviewerEmail: "owner@example.com", displayName: "Dad" })).id;
+  secondId = (await createReviewedUser(testDb(), { email: "second@example.com", reviewerEmail: "owner@example.com", displayName: "Sam" })).id;
   const { askFrom } = await getExplainSettings(testDb(), secondId);
   await getExplainSettings(testDb(), ownerId, askFrom);
   start = askFrom.getTime() + 1000;
@@ -56,7 +56,7 @@ describe("what the reviewer is asked", () => {
     const secondPayment = await capture(secondId, 5);
     const items = await listForReviewer(testDb(), ownerId, at(60));
     expect(items.map((i) => i.id)).toEqual([secondPayment.id, ownPayment.id]);
-    expect(items[0].label).toMatch(/^Dad · ₹/);
+    expect(items[0].label).toMatch(/^Sam · ₹/);
     expect(items[1].label).toMatch(/^₹/);
     expect(items.map((i) => i.userId)).toEqual([secondId, ownerId]);
     expect(items[0].capturedAt).toEqual(at(5));
@@ -76,12 +76,34 @@ describe("what the reviewer is asked", () => {
     expect((await summarizeMonth(testDb(), secondId, "2026-12")).netSpendPaise).toBe(before.netSpendPaise);
   });
 
+  it("categorises the next withdrawal after one is remembered, and doesn't ask again", async () => {
+    const cash = { transactionType: "cash_withdrawal", merchantName: "ATM withdrawal", paymentMethod: "cash" } as const;
+    const first = await capture(secondId, 1, cash);
+    await explainAsReviewer(testDb(), ownerId, first.id, { categoryName: "Shopping", reason: "Market", remember: true });
+    const next = await capture(secondId, 2, cash);
+    expect(await row(next.id)).toMatchObject({
+      transactionType: "cash_withdrawal",
+      categoryId: await categoryId(secondId, "Shopping"),
+      categorySource: "rule",
+      reason: "Market",
+      explainedAt: expect.any(Date),
+      reviewReason: "account unknown",
+    });
+    expect(await waitingIds(ownerId)).toEqual([]);
+    expect(await summarizeMonth(testDb(), secondId, "2026-12")).toMatchObject({ netSpendPaise: 0, byCategory: {}, cashWithdrawalPaise: 900_00 });
+
+    // One that matches no rule is still only asked about, not flagged.
+    const unknown = await capture(secondId, 3, { ...cash, merchantName: "Village Kiosk" });
+    expect(await row(unknown.id)).toMatchObject({ categoryId: null, reviewReason: "account unknown" });
+    expect(await waitingIds(ownerId)).toEqual([unknown.id]);
+  });
+
   it("asks once about a cash withdrawal on the shared account, for the second login", async () => {
     const t = await captureShared(1, { transactionType: "cash_withdrawal", merchantName: "ATM" });
     const { id: copyId } = await copyOf(t.id);
     const items = await listForReviewer(testDb(), ownerId, at(60));
     expect(items.map((i) => i.id)).toEqual([copyId]);
-    expect(items[0].label).toMatch(/^Dad · ₹/);
+    expect(items[0].label).toMatch(/^Sam · ₹/);
 
     await explainAsReviewer(testDb(), ownerId, copyId, { categoryName: "Shopping", reason: "Market" });
     expect(await row(copyId)).toMatchObject({ transactionType: "cash_withdrawal", categoryId: await categoryId(secondId, "Shopping"), reason: "Market" });

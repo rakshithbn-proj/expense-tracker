@@ -7,6 +7,7 @@ import type { Database } from "@/server/db/client";
 import { categories, financialAccounts, transactions, users } from "@/server/db/schema";
 import { createAccount } from "@/server/finance/accounts-service";
 import type { Executor } from "@/server/finance/db-types";
+import { hasSimilar, POSSIBLE_DUPLICATE } from "@/server/finance/duplicates";
 
 // Linked copies of a shared account's transactions, owned by a second login. Don't import the
 // transactions or explain service here: both import this file.
@@ -123,22 +124,27 @@ export async function copyToSharedLogin(tx: Executor, sourceId: string): Promise
   const parentCopy = source.parentTransactionId ? await findCopy(tx, source.parentTransactionId) : null;
   // A reversal still links to a voided parent: unlinked, it would lower spending by itself.
   const linkParent = parentCopy?.userId === userId && (!parentCopy.voidedAt || source.transactionType === "reversal");
-  // Other review reasons are about the owner's records (pairing, duplicates), not this login's.
-  const uncategorized = source.needsReview && (source.reviewReason?.split("; ").includes("uncategorized") ?? false);
+  const financialAccountId = await matchAccountFor(tx, userId, account);
+  // A duplicate is copied with its warning, because voiding it later only voids it in one login.
+  // Other review reasons, like pairing, are about the owner's records.
+  const reasons = (source.needsReview && source.reviewReason ? source.reviewReason.split("; ") : []).filter((r) => r === POSSIBLE_DUPLICATE || r === "uncategorized");
+  // This login may have recorded the payment itself. Other copies are the owner's separate payments.
+  const payment = { userId, accountId: financialAccountId, amount: source.originalAmount ?? source.amount, direction: source.direction, date: source.transactionDate };
+  if (!reasons.includes(POSSIBLE_DUPLICATE) && (await hasSimilar(tx, payment, isNull(transactions.copiedFromId)))) reasons.unshift(POSSIBLE_DUPLICATE);
   const [copy] = await tx
     .insert(transactions)
     .values({
       ...source,
       id: undefined,
       userId,
-      financialAccountId: await matchAccountFor(tx, userId, account),
+      financialAccountId,
       categoryId: await matchCategoryFor(tx, userId, source.categoryId),
       parentTransactionId: linkParent ? parentCopy.id : null,
       transferGroupId: null,
       deduplicationKey: `copy:${source.id}`,
       copiedFromId: source.id,
-      needsReview: uncategorized,
-      reviewReason: uncategorized ? "uncategorized" : null,
+      needsReview: reasons.length > 0,
+      reviewReason: reasons.join("; ") || null,
       updatedAt: new Date(),
     })
     .returning({ id: transactions.id });

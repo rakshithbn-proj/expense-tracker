@@ -1,12 +1,12 @@
 import "server-only";
-import { and, eq, gte, isNull, lte, ne, sql } from "drizzle-orm";
-import { addDays } from "@/lib/dates";
+import { and, eq, isNull, ne } from "drizzle-orm";
 import type { AccountType, CaptureMethod } from "@/lib/finance-types";
 import { paiseToDecimal } from "@/lib/money";
 import type { Database } from "@/server/db/client";
 import { financialAccounts, transactions, users } from "@/server/db/schema";
 import { createAccount } from "@/server/finance/accounts-service";
 import type { Executor } from "@/server/finance/db-types";
+import { hasSimilar, POSSIBLE_DUPLICATE, reportedAmount } from "@/server/finance/duplicates";
 import { createTransaction } from "@/server/finance/transactions-service";
 import { nameKey, ownAccountNames } from "@/server/env";
 import type { ParsedAlert } from "./email/types";
@@ -59,10 +59,6 @@ export async function ownNamesFor(db: Executor, userId: string): Promise<string[
   const [user] = await db.select({ reviewerId: users.reviewerId }).from(users).where(eq(users.id, userId));
   return user?.reviewerId ? [] : ownAccountNames();
 }
-
-// The amount the bank reported: the user's own edit (say, to their share of a split) mustn't
-// stop a second alert for the same payment from matching.
-const reportedAmount = sql<string>`coalesce(${transactions.originalAmount}, ${transactions.amount})`;
 
 type IngestOptions = { captureMethod: CaptureMethod; deduplicationKey: string };
 
@@ -124,25 +120,10 @@ async function ingestLocked(db: Executor, userId: string, e: CapturedEvent, opts
   const reviewReasons = [...e.uncertain];
   let possibleDuplicate = false;
   if (account) {
-    const [similar] = await db
-      .select({ id: transactions.id })
-      .from(transactions)
-      .where(
-        and(
-          eq(transactions.userId, userId),
-          eq(transactions.financialAccountId, account.id),
-          eq(reportedAmount, paiseToDecimal(e.amountPaise)),
-          eq(transactions.direction, e.direction),
-          ne(transactions.captureMethod, opts.captureMethod),
-          isNull(transactions.voidedAt),
-          gte(transactions.transactionDate, addDays(e.transactionDate, -1)),
-          lte(transactions.transactionDate, addDays(e.transactionDate, 1)),
-        ),
-      )
-      .limit(1);
-    if (similar) {
+    const payment = { userId, accountId: account.id, amount: paiseToDecimal(e.amountPaise), direction: e.direction, date: e.transactionDate };
+    if (await hasSimilar(db, payment, ne(transactions.captureMethod, opts.captureMethod))) {
       possibleDuplicate = true;
-      reviewReasons.push("possible duplicate of a transaction already recorded");
+      reviewReasons.push(POSSIBLE_DUPLICATE);
     }
   } else if (e.accountLast) {
     reviewReasons.push("more than one account matches the card or account digits");

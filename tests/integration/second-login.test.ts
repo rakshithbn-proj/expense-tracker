@@ -14,7 +14,7 @@ const PASSWORD = "a-long-test-password";
 let ownerId: string;
 
 const addSecond = (overrides: Partial<{ email: string; reviewerEmail: string; displayName: string }> = {}) =>
-  createReviewedUser(testDb(), { email: "second@example.com", reviewerEmail: "owner@example.com", displayName: "Dad", ...overrides });
+  createReviewedUser(testDb(), { email: "second@example.com", reviewerEmail: "owner@example.com", displayName: "Sam", ...overrides });
 
 beforeEach(async () => {
   await resetDb();
@@ -37,7 +37,7 @@ describe("second login", () => {
     expect(login.ok).toBe(true);
 
     const [row] = await testDb().select().from(users).where(eq(users.id, second.id));
-    expect(row).toMatchObject({ reviewerId: ownerId, displayName: "Dad" });
+    expect(row).toMatchObject({ reviewerId: ownerId, displayName: "Sam" });
 
     const copied = await listCategories(testDb(), second.id);
     expect(copied.map((c) => c.name)).not.toContain("Old");
