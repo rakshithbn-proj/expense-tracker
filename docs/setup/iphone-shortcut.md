@@ -14,10 +14,12 @@ OTP messages are ignored completely.
 ## Before you start
 
 ### 1. Create a key
-In the app: **Settings → Phone keys → Create key** (name it e.g. "My iPhone"). Copy
-the **Key** and the **Endpoint**. The key is shown once.
+In the app: **Settings → Phone keys**. Name the key (e.g. "My iPhone"), leave **Used by** on **iPhone
+Shortcut**, and tap **Create key**. Copy the **Key** and the **Endpoint**. The key is shown once.
+(For an Android phone, use [the Android guide](android-sms.md) instead.)
 
-- The key only lets a Shortcut **send** transactions; it can't read anything.
+- The key lets a Shortcut **send** transactions, and read and answer only the payments waiting to
+  be explained ([Explain payments](explain-shortcut.md)). It can't read anything else.
 - It's stored inside your Shortcuts, so **never share these Shortcuts** (or anything exported
   from them). If you do, or lose the phone, revoke the key in Settings. Shortcuts using it
   stop immediately.

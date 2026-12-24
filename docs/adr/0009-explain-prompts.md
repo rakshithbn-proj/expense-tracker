@@ -40,6 +40,7 @@ minutes after a skip. It's the review step, done on the phone.
   instead, and that answer stays in the other login. Nothing flows back to the owner.
 - **Device key scope widened, minimally:** besides submitting, a key can read only the
   payments waiting to be explained (amount, payee, account label, time) plus category names,
-  and answer only those. Endpoint `GET/POST /api/ingest/explain`.
+  and answer only those. Endpoint `GET/POST /api/ingest/explain`. Send-only keys (Android,
+  ADR-0007) get 403 on both.
 - Also: "N payments to explain" alert, Overview banner, **To explain** page, "Why" field on
   the transaction page and as a column in CSV/Excel exports and the Google Sheet (layout v2).

@@ -11,7 +11,7 @@ time you open one of your everyday apps. If nothing is due, the Shortcut ends si
 under a second.
 
 You need the device key from **Settings → Phone keys** (the same one Quick Add uses
-is fine). Until the app is on a server, this only works on your home Wi-Fi; away from home it
+is fine; a send-only Android key isn't, and is refused). Until the app is on a server, this only works on your home Wi-Fi; away from home it
 ends silently and asks later.
 
 In the steps, `APP` is the app address you already use for Quick Add, e.g.
@@ -89,8 +89,23 @@ next time you open one of your apps (after the retry interval).
 3. After that time, open one of your chosen apps. The questions should appear over it.
 4. The payment now shows your category and reason, and is gone from **To explain**.
 
+## Two logins
+
+If you review a second login ([how to add one](../../README.md#a-second-login)), the same Shortcut
+asks about both. Nothing in it needs changing.
+
+- The second login's payments start with that person's name, e.g. `Their name · ₹250.00 · …`.
+  Yours look as before.
+- They come at your times, from your **Settings → Explain prompts**.
+- The category list for each payment is the one from its own login.
+- A payment on a shared account is asked **once**, and your answer is saved in both logins. If it
+  was already answered in the second login, that answer stays.
+- A shared payment's copy is asked about by itself only when your original isn't waiting, for
+  example because you voided it. That answer is saved only in the second login.
+- Cash withdrawals are asked about for the second login, but not for yours.
+
 ## What the key can do now
 
 The device key can send transactions (as before), read the payments waiting to be explained
-(amount, payee, account, time) and the category names, and answer those payments. It can't
-read anything else. Revoke it in Settings if the phone is lost.
+(amount, payee, account, time) and the category names, and answer those payments. That includes
+the payments of a login you review. It can't read anything else. Revoke it in Settings if the phone is lost.

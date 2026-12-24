@@ -8,10 +8,14 @@ file summarises what matters from it.
 [Running on the VPS](#running-on-the-vps)). The PC copy is stopped. Still to do: Google redirect
 URIs, iPhone Shortcut URLs, PWA reinstall and checks on mobile data (`docs/server-transition.md`).
 
+**Second login and Android SMS (December 2026): built, not deployed, and not tried on a real phone.**
+See [Second login and Android SMS](#second-login-and-android-sms).
+
 ## What this is
 
-A private, single-user expense tracker for one user in India (INR). It captures transactions
-automatically wherever possible (Gmail bank alerts, iPhone Shortcuts, later statement imports),
+A private expense tracker for one user in India (INR), with an optional second login that the user
+reviews. It captures transactions automatically wherever possible (Gmail bank alerts, iPhone
+Shortcuts, bank SMS from an Android phone, later statement imports),
 applies strict accounting rules, and reports capture coverage honestly. It's a mobile-first PWA,
 self-hosted on a VPS with Docker Compose. Core principle from the spec: **never claim an
 integration works until it's tested with real evidence; never fake or simulate capture.**
@@ -96,6 +100,34 @@ pre-existing failure since ~Nov 2026: `gmail-ingestion.test.ts` "masked excerpt 
   Sometimes the PC sits on the iPhone hotspot instead (`172.20.10.x`). If Shortcuts time out,
   check `ipconfig` and which network each device is on before touching code. All of this goes
   away on the VPS.
+
+## Second login and Android SMS
+
+Built on branch `claude/inspiring-hypatia-ezvb8r` (migration `0012`):
+
+- **Second login** with a reviewer (`users.reviewer_id`), created by `npm run user:add-reviewed`.
+- **One shared account** (`financial_accounts.share_with_user_id`), set by `npm run
+  user:share-account`. Copies are linked by `transactions.copied_from_id`. Manual edits and voids
+  stay in the login where they're made; automatic pairing carries over type and status only
+  (`src/server/sharing/service.ts`).
+- **Explain Shortcut** asks the reviewer about both logins; the Shortcut itself is unchanged (ADR-0009).
+- **Send-only device keys** for the Android phone, which forwards SMS with an open-source app
+  (ADR-0007, `docs/setup/android-sms.md`).
+- **Bank of Baroda SMS:** UPI payments and ATM withdrawals are read. Money coming in isn't yet; it
+  waits under "Needs a look".
+
+Still to do, in order:
+
+1. Merge to `main`, once CI is green.
+2. On the VPS, back up the database **before** updating (command in `README.md`, "A second login"),
+   then update as in [Running on the VPS](#running-on-the-vps).
+3. Create the second login, then share the account: dry run first, then `--yes` (same README section).
+4. Set up the Android phone with `docs/setup/android-sms.md`, one step at a time.
+5. Check with real messages: a UPI payment, an ATM withdrawal, an OTP (must not arrive), and that
+   it still works the next day.
+6. Check that the Explain Shortcut on the iPhone shows the second login's payments with their name,
+   and that a shared payment is asked only once.
+7. Add a parser for money coming in when a real SMS is seen.
 
 ## Moving to the VPS
 
@@ -206,12 +238,13 @@ npm.cmd run test:e2e     # build + Playwright (own throwaway DB on 5435, port 31
 - `src/server/google/oauth.ts`, `src/server/sheets/`, `src/server/export/`, `src/server/notifications/`.
 - `src/app/(app)/`: pages (overview, transactions, explain, reports, budgets, automation,
   settings, notifications).
+- `src/server/sharing/service.ts`: linked copies of a shared account's transactions.
 - `src/app/api/`: JSON API, `gmail/*`, `sheets/*`, `export`, `ingest/shortcut`, `ingest/explain`
   (device key).
 - `scripts/`: `app.ts`, `worker.ts`, `db-dev.ts`, `migrate.ts`, `user.ts`, `seed-sample.ts`,
   `e2e-server.ts`, `make-email-fixture.mjs`.
-- `docs/`: feasibility, plan, ADRs 0001–0009, `setup/` (gmail, iphone-shortcut, sheets,
-  explain-shortcut), `server-transition.md`.
+- `docs/`: feasibility, plan, ADRs 0001–0009, `setup/` (gmail, iphone-shortcut, android-sms,
+  sheets, explain-shortcut), `server-transition.md`.
 
 ## Key decisions already made (don't relitigate)
 

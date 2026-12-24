@@ -1,8 +1,8 @@
 # Expense Tracker (private)
 
-A self-hosted, single-user expense tracker that captures transactions automatically from bank
-and card alerts, iPhone Shortcuts and statement imports. It reconciles them and reports capture
-coverage honestly.
+A self-hosted expense tracker for one person, with an optional second login. It captures
+transactions automatically from bank and card alerts, iPhone Shortcuts, bank SMS on an Android
+phone and statement imports. It reconciles them and reports capture coverage honestly.
 
 ## Status
 
@@ -13,7 +13,7 @@ coverage honestly.
 | 2 Financial data model | Done. Accounts, categories, rules, transactions, budgets, accounting rules, JSON API, sample seed |
 | 3 Dashboard and explorer | Done. Overview, transaction explorer and detail, manual entry, 14 reports, budgets, settings |
 | 4 Gmail ingestion | Built and tested against real (redacted) alerts. Live Gmail connected; HSBC alerts captured live, HDFC, ICICI and RBL await live alerts. See [docs/setup/gmail.md](docs/setup/gmail.md) |
-| 5 iPhone Shortcuts | Server side done: device keys, ingestion endpoint, Quick Add (working from the iPhone). SMS and receipt text are received and kept for review until real formats are seen. See [docs/setup/iphone-shortcut.md](docs/setup/iphone-shortcut.md) |
+| 5 Phones | Server side done: device keys, ingestion endpoint, Quick Add (working from the iPhone). Some ICICI, SBI and Bank of Baroda debit SMS are read; other SMS and receipt text are kept for review until real formats are seen. See [docs/setup/iphone-shortcut.md](docs/setup/iphone-shortcut.md) and, for bank SMS from an Android phone (not yet tried on a real one), [docs/setup/android-sms.md](docs/setup/android-sms.md) |
 | 6 Statements | Not started. Coverage and reconciliation reports say they can't be measured yet |
 | 7 Sheets, exports, alerts | Built and tested: Google Sheets sync ([docs/setup/sheets.md](docs/setup/sheets.md)), CSV and Excel export, in-app notification centre. Google Sheets tested live (spreadsheet in your chosen account) |
 | 8–9 | Not started |
@@ -122,6 +122,58 @@ docker compose run --rm web npm run user:reset-password -- you@example.com
 ```
 
 This signs out every existing session.
+
+### A second login
+
+A second person can have their own login, with their own accounts, transactions and reports. One
+existing login **reviews** it: that person's Explain Shortcut asks about both
+([how that works](docs/setup/explain-shortcut.md#two-logins)). There's no sign-up on the website.
+Run these on the server, in the folder with `compose.yaml`.
+
+**1. Back up the database first.** Nothing here has an undo command.
+
+```sh
+mkdir -p ~/expense-tracker-backups && chmod 700 ~/expense-tracker-backups
+docker compose exec -T db pg_dump -U expense -Fc expense_tracker > ~/expense-tracker-backups/before-second-login.dump
+ls -lh ~/expense-tracker-backups
+```
+
+The file should be there and not be 0 bytes. It holds all your data, so keep it private.
+
+**2. Create the login.**
+
+```sh
+docker compose run --rm web npm run user:add-reviewed -- them@example.com --reviewer you@example.com --name "Their name"
+```
+
+It answers `Created them@example.com, same password as you@example.com.` The password is copied
+once: resetting one later doesn't change the other. The new login starts with a copy of the
+reviewer's categories. The name is what the Explain Shortcut shows in front of its payments.
+
+**3. Share one account (optional).** This copies an account's past and future transactions into the
+second login. Use the last digits exactly as **Settings → Accounts and cards** shows them. Run it
+without `--yes` first; that changes nothing:
+
+```sh
+docker compose run --rm web npm run user:share-account -- you@example.com --with them@example.com --account 1234
+```
+
+It answers with the account's name and how many past transactions would be copied. If both are
+right, run the same command with `--yes` at the end.
+
+Each copy stays linked to its original, but it belongs to the second login:
+
+- Edits and voids made by hand stay in the login where they're made.
+- An answer to "what was this for?" on the original is saved to the copy too, unless the copy
+  already has one.
+- When the tracker itself pairs a payment with its reversal, a card bill or an own-account
+  transfer, the copy's status or type follows. Nothing else does.
+- Nothing goes from the second login back to the first.
+
+To send bank SMS from that person's Android phone, follow
+[docs/setup/android-sms.md](docs/setup/android-sms.md).
+
+In local development, run the same npm commands without `docker compose run --rm web`.
 
 ## Deployment (outline, full guide in Milestone 9)
 
