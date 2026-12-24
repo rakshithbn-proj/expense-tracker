@@ -13,6 +13,7 @@ import { formatDateTime, formatMonth } from "@/lib/format";
 import { sheetsConfig } from "@/server/env";
 import { getSheetsConnection } from "@/server/sheets/service";
 import { getExplainSettings, parseSlotTimes, formatSlotTimes } from "@/server/explain/service";
+import { logout } from "../actions";
 import { DeviceKeyCreator } from "./device-keys";
 import {
   addAccountAction,
@@ -388,6 +389,14 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
           them.
         </Definition>
       </Card>
+
+      {/* On wider screens this is in the sidebar. */}
+      <form action={logout} className="flex items-center justify-between gap-4 text-sm text-muted md:hidden">
+        <span className="truncate">{user.email}</span>
+        <button type="submit" className={`${secondaryButtonClass} shrink-0 text-foreground`}>
+          Sign out
+        </button>
+      </form>
     </div>
   );
 }

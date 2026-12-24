@@ -78,14 +78,13 @@ export default async function OverviewPage({ searchParams }: PageProps<"/">) {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader title="Overview">
-        <ReasonPicker month={month} value={why} reasons={whyOptions} />
         <MonthNav month={month} currentMonth={currentMonth} startDay={startDay} basePath="/" keep={requestedWhy ? { why: requestedWhy } : {}} />
       </PageHeader>
       <SampleBanner count={data.sampleCount} />
       {toExplain.length > 0 && (
         <Link
           href="/explain"
-          className="flex items-center justify-between gap-3 rounded-xl border border-border bg-surface px-4 py-3 text-sm font-medium text-brand transition-colors hover:bg-raised"
+          className="flex items-center justify-between gap-3 rounded-xl border border-border bg-surface px-4 py-3 text-sm font-medium transition-colors hover:bg-raised"
           data-testid="to-explain-banner"
         >
           <span>
@@ -96,21 +95,19 @@ export default async function OverviewPage({ searchParams }: PageProps<"/">) {
       )}
 
       <div className={cards.length > 0 ? "grid gap-8 lg:grid-cols-[minmax(0,1fr)_320px] lg:gap-10" : ""}>
-        <section className="group min-w-0" aria-labelledby="net-spend-label">
-          <div id="net-spend-label" className="text-sm text-muted transition-opacity duration-300 group-has-data-playing:opacity-0">
-            Net spending{reason ? ` · ${reason}` : ""} · {formatMonth(month, startDay)}
-            {data.isCurrent ? " so far" : ""}
-          </div>
-          <NetSpending amount={formatInrWhole(summary.netSpendPaise)} day={new Date(today).getUTCDay()} />
-          {comparison && <div className="mt-3 text-sm text-brand">{comparison}</div>}
-          <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
-            <span>Spent {formatInr(summary.grossSpendPaise)}</span>
-            <span>Refunds −{formatInr(summary.refundsPaise)}</span>
-            {summary.pendingSpendPaise > 0 && <span>Includes {formatInr(summary.pendingSpendPaise)} pending</span>}
-          </div>
-          {reason && (
-            <div className="mt-3 text-sm">
-              <TextLink href={`/transactions?${monthQuery}`}>See these payments</TextLink>
+        <section className="-mt-2 min-w-0" aria-label="Net spending">
+          <ReasonPicker label="Net spending" month={month} value={why} reasons={whyOptions} />
+          <NetSpending amount={formatInrWhole(summary.netSpendPaise)} />
+          {comparison && <div className="mt-3 text-sm text-muted">{comparison}</div>}
+          {(summary.refundsPaise > 0 || summary.pendingSpendPaise > 0) && (
+            <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
+              {summary.refundsPaise > 0 && (
+                <>
+                  <span>Spent {formatInr(summary.grossSpendPaise)}</span>
+                  <span>Refunds −{formatInr(summary.refundsPaise)}</span>
+                </>
+              )}
+              {summary.pendingSpendPaise > 0 && <span>Includes {formatInr(summary.pendingSpendPaise)} pending</span>}
             </div>
           )}
           {hasAny && (
@@ -148,7 +145,7 @@ export default async function OverviewPage({ searchParams }: PageProps<"/">) {
 
       <div className="grid grid-cols-2 gap-x-4 gap-y-6 border-y border-border py-6 md:grid-cols-4">
         <StatTile
-          label={reason ? `${reason} budget` : "Overall budget"}
+          label="Budget"
           value={overall ? (overall.remainingPaise >= 0 ? `${formatInrWhole(overall.remainingPaise)} left` : `${formatInrWhole(-overall.remainingPaise)} over`) : "Not set"}
           detail={overall ? `${overall.percentUsed}% of ${formatInrWhole(overall.limitPaise)} used` : <TextLink href={budgetsHref}>Set a budget</TextLink>}
         />
@@ -157,17 +154,19 @@ export default async function OverviewPage({ searchParams }: PageProps<"/">) {
           value={String(data.needsReviewCount)}
           detail={data.needsReviewCount > 0 ? <TextLink href={`/transactions?review=1${whyQuery}`}>Review now</TextLink> : "All clear"}
         />
-        <StatTile label="Income" value={formatInrWhole(summary.incomePaise)} detail="Not counted as spending" />
-        <StatTile
-          label="Investments"
-          value={formatInrWhole(summary.investmentPaise)}
-          detail={`Cash withdrawn ${formatInrWhole(summary.cashWithdrawalPaise)}`}
-        />
+        {summary.incomePaise > 0 && <StatTile label="Income" value={formatInrWhole(summary.incomePaise)} detail="Not counted as spending" />}
+        {(summary.investmentPaise > 0 || summary.cashWithdrawalPaise > 0) && (
+          <StatTile
+            label="Investments"
+            value={formatInrWhole(summary.investmentPaise)}
+            detail={`Cash withdrawn ${formatInrWhole(summary.cashWithdrawalPaise)}`}
+          />
+        )}
       </div>
 
       {allowance && (
-        <Card title={reason ? `Daily allowance · ${reason}` : "Daily allowance"} action={<TextLink href={budgetsHref}>Budgets</TextLink>}>
-          <DailyAllowanceCard allowance={{ label: reason ? `All of ${reason}` : "Overall", ...allowance }} />
+        <Card title="Daily allowance" action={<TextLink href={budgetsHref}>Budgets</TextLink>}>
+          <DailyAllowanceCard allowance={allowance} />
           <Definition summary="How the allowance works">
             Each day gets the budget not yet handed out, divided by the days left. Unspent money carries over to the next day. Spending
             more than the day&apos;s allowance closes the day at zero and lowers every later day. Refunds add back to their day. What&apos;s
@@ -206,14 +205,15 @@ export default async function OverviewPage({ searchParams }: PageProps<"/">) {
 
           <Card title="Recent transactions" action={<TextLink href={`/transactions?${monthQuery}`}>See all</TextLink>}>
             <ul className="-mx-2">
+              {/* With one "why" chosen, naming it on every row says nothing. */}
               {data.recent.map((t) => (
-                <TransactionRow key={t.id} t={t} categoryName={names.categoryName} accountName={names.accountName} />
+                <TransactionRow key={t.id} t={reason ? { ...t, reason: null } : t} categoryName={names.categoryName} accountName={names.accountName} />
               ))}
             </ul>
           </Card>
 
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
-            <Card title={reason ? `Budgets · ${reason}` : "Budgets"} action={<TextLink href={budgetsHref}>Manage</TextLink>}>
+            <Card title="Budgets" action={<TextLink href={budgetsHref}>Manage</TextLink>}>
               {data.budgets.categories.length === 0 && !overall ? (
                 <EmptyState>
                   {reason ? `No budgets for “${reason}” yet. ` : "No budgets yet. "}
@@ -221,7 +221,7 @@ export default async function OverviewPage({ searchParams }: PageProps<"/">) {
                 </EmptyState>
               ) : (
                 <div className="flex flex-col gap-4">
-                  {overall && <BudgetMeter label={reason ? `All of ${reason}` : "Overall"} {...overall} />}
+                  {overall && <BudgetMeter label="Overall" {...overall} />}
                   {data.budgets.categories.map((b) => (
                     <BudgetMeter key={b.categoryId} label={catName(b.categoryId!)} {...b} />
                   ))}
@@ -244,7 +244,7 @@ export default async function OverviewPage({ searchParams }: PageProps<"/">) {
             </Card>
           </div>
 
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
+          <div className={`grid grid-cols-1 gap-6 ${data.refundsAndReversals.length > 0 ? "lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]" : ""}`}>
             <Card title="By day of the week">
               <ColumnChart
                 caption={`Net spending by weekday in ${formatMonth(month, startDay)}`}
@@ -256,17 +256,15 @@ export default async function OverviewPage({ searchParams }: PageProps<"/">) {
               />
             </Card>
 
-            <Card title="Refunds and reversals">
-              {data.refundsAndReversals.length === 0 ? (
-                <EmptyState>No refunds or reversals this month.</EmptyState>
-              ) : (
+            {data.refundsAndReversals.length > 0 && (
+              <Card title="Refunds and reversals">
                 <ul className="-mx-2">
                   {data.refundsAndReversals.map((t) => (
                     <TransactionRow key={t.id} t={t} categoryName={names.categoryName} accountName={names.accountName} />
                   ))}
                 </ul>
-              )}
-            </Card>
+              </Card>
+            )}
           </div>
         </>
       )}

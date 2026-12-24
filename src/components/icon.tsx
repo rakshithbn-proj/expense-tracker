@@ -9,6 +9,7 @@ const PATHS = {
   settings: "M4 8h10M18 8h2M4 16h2M10 16h10M16 6v4M8 14v4",
   left: "M14.5 6l-6 6 6 6",
   right: "M9.5 6l6 6-6 6",
+  down: "M6 9.5l6 6 6-6",
 } as const;
 
 export type IconName = keyof typeof PATHS;

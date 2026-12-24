@@ -67,6 +67,7 @@ test.describe("sign in", () => {
     await expect(page.getByRole("heading", { name: "Transactions" })).toBeVisible();
     await expect(nav.getByRole("link", { name: "Transactions" })).toHaveAttribute("aria-current", "page");
 
+    if (testInfo.project.name === "mobile") await page.getByRole("link", { name: "Settings" }).click();
     await page.getByRole("button", { name: "Sign out" }).click();
     await expect(page).toHaveURL(/\/login$/);
     await page.goto("/transactions");

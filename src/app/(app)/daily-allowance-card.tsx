@@ -6,7 +6,7 @@ import { projectCap, type AllowanceToday } from "@/lib/daily-allowance";
 import { formatInrWhole, formatMonth } from "@/lib/format";
 import { MoneyParseError, parseAmountToPaise } from "@/lib/money";
 
-export type AllowanceView = { label: string; startMonth: string; startDay: number; today: AllowanceToday };
+export type AllowanceView = { startMonth: string; startDay: number; today: AllowanceToday };
 
 // Today's allowance for the chosen why's total budget, plus a "what if I spend this?" calculator.
 export function DailyAllowanceCard({ allowance }: { allowance: AllowanceView }) {
@@ -24,11 +24,8 @@ function AllowanceRow({ a }: { a: AllowanceView }) {
   const over = t.leftTodayPaise < 0;
   return (
     <div data-testid="daily-allowance-row">
-      <div className="flex items-baseline justify-between gap-3">
-        <span className="truncate text-sm font-medium">{a.label}</span>
-        <span className="shrink-0 text-2xl font-medium tabular-nums" data-testid="daily-allowance-left">
-          {formatInrWhole(Math.max(0, t.leftTodayPaise))} <span className="text-sm font-normal text-muted">left today</span>
-        </span>
+      <div className="text-2xl font-medium tabular-nums" data-testid="daily-allowance-left">
+        {formatInrWhole(Math.max(0, t.leftTodayPaise))} <span className="text-sm font-normal text-muted">left today</span>
       </div>
       <div className="mt-1 text-xs text-muted">
         Today&apos;s allowance {formatInrWhole(t.availableTodayPaise)}

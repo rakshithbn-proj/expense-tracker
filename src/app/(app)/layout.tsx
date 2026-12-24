@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Icon } from "@/components/icon";
 import { requireUser } from "@/server/auth/dal";
 import { db } from "@/server/db/client";
 import { unreadCount } from "@/server/notifications/service";
@@ -29,16 +30,9 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex items-center justify-between px-4 pb-2 pt-[max(1rem,env(safe-area-inset-top))] md:hidden">
           <span className="text-lg font-medium">Expenses</span>
-          <div className="ml-auto flex items-center gap-5 text-sm text-muted">
-            <Link href="/settings" className="py-2">
-              Settings
-            </Link>
-            <form action={logout}>
-              <button type="submit" className="py-2">
-                Sign out
-              </button>
-            </form>
-          </div>
+          <Link href="/settings" aria-label="Settings" className="-mr-3 inline-flex h-11 w-11 items-center justify-center text-muted">
+            <Icon name="settings" />
+          </Link>
         </header>
         <main className="mx-auto w-full max-w-[1200px] flex-1 px-4 pb-28 pt-4 md:px-10 md:pb-16 md:pt-7">{children}</main>
       </div>
