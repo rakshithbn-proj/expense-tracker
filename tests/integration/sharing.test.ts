@@ -7,13 +7,15 @@ import { upsertRule } from "@/server/finance/rules-service";
 import {
   correctTransaction,
   createTransaction,
+  linkRefund,
   linkTransfer,
+  restoreTransaction,
   summarizeMonth,
   voidTransaction,
   type CreateTransactionInput,
 } from "@/server/finance/transactions-service";
 import { ingestEvent, type CapturedEvent } from "@/server/ingestion/ingest";
-import { shareAccount } from "@/server/sharing/service";
+import { copyToSharedLogin, shareAccount } from "@/server/sharing/service";
 import { createOwner, createReviewedUser } from "@/server/users";
 import { closeTestDb, resetDb, testDb } from "../support/db";
 
@@ -67,6 +69,9 @@ const add = async (input: Partial<CreateTransactionInput> = {}, isSample = false
       { captureMethod: "manual", isSample },
     )
   ).transaction;
+
+const copyUpdates = (copyId: string) =>
+  testDb().select().from(auditEvents).where(and(eq(auditEvents.entityId, copyId), eq(auditEvents.action, "update_copy")));
 
 const accountFor = async (userId: string, institutionName: string, maskedIdentifier: string, accountType: "bank_account" | "credit_card" = "bank_account") =>
   (await createAccount(testDb(), userId, { institutionName, accountName: "Main", accountType, maskedIdentifier })).id;
@@ -191,6 +196,7 @@ describe("links made automatically", () => {
     expect(reversal.parentTransactionId).toBe(undone.id);
     const undoneCopy = await copyOf(undone.id);
     expect(undoneCopy.transactionStatus).toBe("reversed");
+    expect(await copyUpdates(undoneCopy.id)).toHaveLength(1);
     expect((await copyOf(reversal.id)).parentTransactionId).toBe(undoneCopy.id);
     expect((await summarizeMonth(testDb(), secondId, "2026-12")).netSpendPaise).toBe(350_00);
   });
@@ -204,10 +210,68 @@ describe("links made automatically", () => {
     await add({ financialAccountId: card, amountPaise: 5000_00, merchantName: "Payment received", direction: "credit", transactionType: "card_settlement" });
     await add({ financialAccountId: null, amountPaise: 700_00, merchantName: "Book Stall", direction: "credit", transactionType: "reversal" });
 
-    expect(await copyOf(billPaid.id)).toMatchObject({ transactionType: "card_settlement", transferGroupId: null });
+    expect(await copyOf(billPaid.id)).toMatchObject({ transactionType: "card_settlement", transferGroupId: null, needsReview: false, reviewReason: null });
     expect(await copyOf(undone.id)).toMatchObject({ transactionType: "purchase", transactionStatus: "reversed" });
     expect(await txs(secondId)).toHaveLength(2);
     expect((await summarizeMonth(testDb(), secondId, "2026-12")).netSpendPaise).toBe(0);
+  });
+
+  it("keeps any other review reason when pairing changes a copy", async () => {
+    await share();
+    const billPaid = await add({ amountPaise: 5000_00 });
+    await testDb().update(transactions).set({ reviewReason: "check this" }).where(eq(transactions.copiedFromId, billPaid.id));
+    await add({ financialAccountId: card, amountPaise: 5000_00, direction: "credit", transactionType: "card_settlement" });
+    expect(await copyOf(billPaid.id)).toMatchObject({ transactionType: "card_settlement", needsReview: true, reviewReason: "check this" });
+  });
+
+  it("records no update when pairing leaves the type as it was", async () => {
+    await share();
+    const sent = await add({ amountPaise: 400_00, transactionType: "internal_transfer" });
+    await add({ financialAccountId: other, amountPaise: 400_00, direction: "credit", transactionType: "internal_transfer" });
+    expect((await row(sent.id)).transferGroupId).not.toBeNull();
+    expect(await copyUpdates((await copyOf(sent.id)).id)).toHaveLength(0);
+  });
+
+  it("doesn't change the type of a copy its owner has retyped, linked or voided", async () => {
+    await share();
+    const billPaid = await add({ amountPaise: 5000_00 });
+    const retyped = await copyOf(billPaid.id);
+    await correctTransaction(testDb(), secondId, retyped.id, { transactionType: "investment" });
+
+    await add({ amountPaise: 900_00 });
+    const received = await add({ amountPaise: 600_00, direction: "credit", transactionType: "income" });
+    const linked = await copyOf(received.id);
+    await correctTransaction(testDb(), secondId, linked.id, { transactionType: "refund" });
+    const bought = (await txs(secondId)).find((t) => t.amount === "900.00")!;
+    await linkRefund(testDb(), secondId, linked.id, bought.id);
+
+    const alsoPaid = await add({ amountPaise: 7000_00 });
+    const voided = await copyOf(alsoPaid.id);
+    await voidTransaction(testDb(), secondId, voided.id, "not mine");
+
+    const ids = [retyped.id, linked.id, voided.id];
+    const before = await Promise.all(ids.map(row));
+    await add({ financialAccountId: card, amountPaise: 5000_00, direction: "credit", transactionType: "card_settlement" });
+    await add({ financialAccountId: other, amountPaise: 600_00, transactionType: "internal_transfer" });
+    await add({ financialAccountId: card, amountPaise: 7000_00, direction: "credit", transactionType: "card_settlement" });
+    // The owner's side did pair each time.
+    for (const id of [billPaid.id, received.id, alsoPaid.id]) expect((await row(id)).transferGroupId).not.toBeNull();
+    expect(await Promise.all(ids.map(row))).toEqual(before);
+  });
+
+  it("doesn't link a refund to a voided copy, but does link a reversal", async () => {
+    await share();
+    const bought = await add();
+    await voidTransaction(testDb(), secondId, (await copyOf(bought.id)).id, "not mine");
+    const refund = await add({ direction: "credit", transactionType: "refund", amountPaise: 100_00 });
+    expect(refund.parentTransactionId).toBe(bought.id);
+    expect((await copyOf(refund.id)).parentTransactionId).toBeNull();
+
+    const undone = await add({ merchantName: "Book Stall", amountPaise: 900_00 });
+    const undoneCopy = await copyOf(undone.id);
+    await voidTransaction(testDb(), secondId, undoneCopy.id, "not mine");
+    const reversal = await add({ merchantName: "Book Stall", amountPaise: 900_00, direction: "credit", transactionType: "reversal" });
+    expect((await copyOf(reversal.id)).parentTransactionId).toBe(undoneCopy.id);
   });
 
   it("keeps later edits, links and voids in the login where they're made", async () => {
@@ -226,6 +290,41 @@ describe("links made automatically", () => {
     const kept = await add({ amountPaise: 30_00 });
     await voidTransaction(testDb(), secondId, (await copyOf(kept.id)).id, "not mine");
     expect((await row(kept.id)).voidedAt).toBeNull();
+  });
+});
+
+describe("payments that reach the shared account later", () => {
+  it("copies a payment moved onto it, once, and keeps the copy when it's moved off", async () => {
+    await share();
+    const source = await add({ financialAccountId: null });
+    expect(await txs(secondId)).toHaveLength(0);
+    await correctTransaction(testDb(), ownerId, source.id, { financialAccountId: shared, notes: "found it" });
+    const copy = await copyOf(source.id);
+    expect(copy).toMatchObject({ userId: secondId, notes: "found it" });
+
+    await correctTransaction(testDb(), ownerId, source.id, { financialAccountId: other });
+    await correctTransaction(testDb(), ownerId, source.id, { financialAccountId: shared, notes: "again" });
+    expect(await txs(secondId)).toEqual([copy]);
+  });
+
+  it("copies a payment restored on it", async () => {
+    const source = await add();
+    await voidTransaction(testDb(), ownerId, source.id, "mistake");
+    await share();
+    expect(await txs(secondId)).toHaveLength(0);
+    await restoreTransaction(testDb(), ownerId, source.id);
+    expect((await txs(secondId)).map((t) => t.copiedFromId)).toEqual([source.id]);
+  });
+
+  it("leaves an existing copy alone, even a voided one, when the payment is edited or restored", async () => {
+    await share();
+    const source = await add();
+    await voidTransaction(testDb(), secondId, (await copyOf(source.id)).id, "not mine");
+    const copy = await copyOf(source.id);
+    await correctTransaction(testDb(), ownerId, source.id, { financialAccountId: shared, notes: "mine" });
+    await voidTransaction(testDb(), ownerId, source.id, "mistake");
+    await restoreTransaction(testDb(), ownerId, source.id);
+    expect(await txs(secondId)).toEqual([copy]);
   });
 });
 
@@ -324,6 +423,20 @@ describe("sharing an account", () => {
     });
     await sharing;
     expect((await copyOf(id)).transactionType).toBe("card_settlement");
+  });
+
+  it("waits for a payment being restored, then copies it", async () => {
+    const { id } = await add();
+    await voidTransaction(testDb(), ownerId, id, "mistake");
+    let sharing!: ReturnType<typeof share>;
+    // What restoreTransaction() does, held open.
+    await testDb().transaction(async (tx) => {
+      await tx.update(transactions).set({ voidedAt: null }).where(eq(transactions.id, id));
+      expect(await copyToSharedLogin(tx, id)).toBeNull();
+      sharing = share();
+      await new Promise((r) => setTimeout(r, 300));
+    });
+    expect((await sharing).copied).toBe(1);
   });
 
   it("neither misses nor doubles payments that arrive while it runs", async () => {

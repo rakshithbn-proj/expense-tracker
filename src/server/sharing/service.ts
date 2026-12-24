@@ -1,6 +1,7 @@
 import "server-only";
-import { and, asc, desc, eq, isNull, notExists, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, ne, notExists, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
+import type { TransactionType } from "@/lib/finance-types";
 import { recordAudit } from "@/server/audit";
 import type { Database } from "@/server/db/client";
 import { categories, financialAccounts, transactions, users } from "@/server/db/schema";
@@ -68,33 +69,60 @@ export async function findCopy(tx: Executor, sourceId: string) {
   return copy ?? null;
 }
 
-// Automatic pairing can change an earlier payment, which would leave its copy counted as spending.
-// A copy its owner has paired themselves is left alone.
-export async function updateCopy(
-  tx: Executor,
-  sourceId: string,
-  change: { transactionStatus: "reversed" } | { transactionType: "card_settlement" | "internal_transfer" },
-): Promise<void> {
+// Automatic linking can change an earlier payment, which would leave its copy counted as spending.
+// These two carry over only that change, and leave alone a copy its owner has paired.
+export async function markCopyReversed(tx: Executor, sourceId: string): Promise<void> {
   const [copy] = await tx
     .update(transactions)
-    .set({ ...change, updatedAt: new Date() })
-    .where(and(eq(transactions.copiedFromId, sourceId), isNull(transactions.transferGroupId)))
+    .set({ transactionStatus: "reversed", updatedAt: new Date() })
+    .where(and(eq(transactions.copiedFromId, sourceId), isNull(transactions.transferGroupId), ne(transactions.transactionStatus, "reversed")))
     .returning({ id: transactions.id, userId: transactions.userId });
-  if (copy) await recordAudit(tx, { userId: copy.userId, entityType: "transaction", entityId: copy.id, action: "update_copy", metadata: change });
+  if (copy) await auditUpdate(tx, copy, { transactionStatus: "reversed" });
 }
+
+// `from` is the source's type before pairing: a copy with another type was corrected by its owner.
+export async function retypeCopy(tx: Executor, sourceId: string, from: TransactionType, to: "card_settlement" | "internal_transfer"): Promise<void> {
+  if (from === to) return;
+  const [copy] = await tx
+    .update(transactions)
+    .set({
+      transactionType: to,
+      // No longer spending, so it needs no category.
+      needsReview: sql`${transactions.needsReview} and ${transactions.reviewReason} is distinct from 'uncategorized'`,
+      reviewReason: sql`nullif(${transactions.reviewReason}, 'uncategorized')`,
+      updatedAt: new Date(),
+    })
+    .where(
+      and(
+        eq(transactions.copiedFromId, sourceId),
+        eq(transactions.transactionType, from),
+        isNull(transactions.voidedAt),
+        isNull(transactions.parentTransactionId),
+        isNull(transactions.transferGroupId),
+      ),
+    )
+    .returning({ id: transactions.id, userId: transactions.userId });
+  if (copy) await auditUpdate(tx, copy, { transactionType: to });
+}
+
+const auditUpdate = (tx: Executor, copy: { id: string; userId: string }, metadata: Record<string, string>) =>
+  recordAudit(tx, { userId: copy.userId, entityType: "transaction", entityId: copy.id, action: "update_copy", metadata });
 
 // Copies one transaction into the login its account is shared with. Safe to call again.
 export async function copyToSharedLogin(tx: Executor, sourceId: string): Promise<string | null> {
   // Locked, so a pairing that changes this row meanwhile either is copied or finds the copy.
   const [source] = await tx.select().from(transactions).where(eq(transactions.id, sourceId)).for("no key update");
   if (!source?.financialAccountId || source.voidedAt || source.isSample) return null;
-  const [account] = await tx.select().from(financialAccounts).where(eq(financialAccounts.id, source.financialAccountId));
+  // Waits while shareAccount() runs, and makes it wait for us, so neither misses this transaction.
+  const [account] = await tx.select().from(financialAccounts).where(eq(financialAccounts.id, source.financialAccountId)).for("key share");
   const userId = account.shareWithUserId;
   if (!userId) return null;
   const existing = await findCopy(tx, sourceId);
   if (existing) return existing.id;
 
   const parentCopy = source.parentTransactionId ? await findCopy(tx, source.parentTransactionId) : null;
+  // A reversal still links to a voided parent: unlinked, it would lower spending by itself.
+  const linkParent = parentCopy?.userId === userId && (!parentCopy.voidedAt || source.transactionType === "reversal");
   // Other review reasons are about the owner's records (pairing, duplicates), not this login's.
   const uncategorized = source.needsReview && (source.reviewReason?.split("; ").includes("uncategorized") ?? false);
   const [copy] = await tx
@@ -105,7 +133,7 @@ export async function copyToSharedLogin(tx: Executor, sourceId: string): Promise
       userId,
       financialAccountId: await matchAccountFor(tx, userId, account),
       categoryId: await matchCategoryFor(tx, userId, source.categoryId),
-      parentTransactionId: parentCopy?.userId === userId ? parentCopy.id : null,
+      parentTransactionId: linkParent ? parentCopy.id : null,
       transferGroupId: null,
       deduplicationKey: `copy:${source.id}`,
       copiedFromId: source.id,
@@ -116,7 +144,7 @@ export async function copyToSharedLogin(tx: Executor, sourceId: string): Promise
     .returning({ id: transactions.id });
   await recordAudit(tx, { userId, entityType: "transaction", entityId: copy.id, action: "copy" });
   if (source.transactionType === "reversal" && source.parentTransactionId) {
-    await updateCopy(tx, source.parentTransactionId, { transactionStatus: "reversed" });
+    await markCopyReversed(tx, source.parentTransactionId);
   }
   return copy.id;
 }

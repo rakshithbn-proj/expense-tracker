@@ -18,7 +18,7 @@ import { recordAudit } from "@/server/audit";
 import type { Database } from "@/server/db/client";
 import { auditEvents, financialAccounts, transactions } from "@/server/db/schema";
 import { DomainError, NotFoundError } from "@/server/errors";
-import { copyToSharedLogin, updateCopy } from "@/server/sharing/service";
+import { copyToSharedLogin, markCopyReversed, retypeCopy } from "@/server/sharing/service";
 import { summarize, type LedgerTransaction, type ParentInfo, type PeriodSummary } from "./accounting";
 import { assertCategoryOwned, getSystemCategoryId } from "./categories-service";
 import type { Executor } from "./db-types";
@@ -265,7 +265,7 @@ async function autoLinkUndo(tx: Executor, userId: string, row: Row): Promise<Row
   if (best) {
     if (row.transactionType === "refund") return linkRefundIn(tx, userId, row.id, best.id, "auto");
     const linked = await linkReversalIn(tx, userId, row.id, best.id, "auto");
-    await updateCopy(tx, best.id, { transactionStatus: "reversed" });
+    await markCopyReversed(tx, best.id);
     return linked;
   }
   return markReview(tx, row, `${row.transactionType} not linked to its original transaction`);
@@ -294,7 +294,8 @@ async function autoPairTransfer(tx: Executor, userId: string, row: Row): Promise
   const match = findTransferCounterpart(toMatchable(row), candidates.map(toMatchable), accounts);
   if (!match) return markReview(tx, row, "transfer side not matched");
   const { kind } = await linkTransferIn(tx, userId, row.id, match.counterpartId, "auto");
-  await updateCopy(tx, match.counterpartId, { transactionType: kind });
+  const previousType = candidates.find((c) => c.id === match.counterpartId)!.transactionType;
+  await retypeCopy(tx, match.counterpartId, previousType, kind);
   return (await getRow(tx, userId, row.id))!;
 }
 
@@ -594,6 +595,8 @@ export async function correctTransaction(db: Database, userId: string, id: strin
         after: JSON.stringify(snapshot(after)),
       },
     });
+    // Only on a move: re-saving the same account could deadlock with shareAccount().
+    if (after.financialAccountId !== before.financialAccountId) await copyToSharedLogin(tx, id);
 
     let rule = null;
     if (patch.createRule) {
@@ -652,6 +655,7 @@ export async function restoreTransaction(db: Database, userId: string, id: strin
       .where(eq(transactions.id, id))
       .returning();
     await recordAudit(tx, { userId, entityType: "transaction", entityId: id, action: "restore" });
+    await copyToSharedLogin(tx, id);
     return toDto(after);
   });
 }
