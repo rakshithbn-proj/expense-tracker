@@ -13,7 +13,7 @@ import { setMonthStartDay } from "@/server/finance/month-start";
 import { setRuleActive, setRuleReason } from "@/server/finance/rules-service";
 import { env, sheetsConfig } from "@/server/env";
 import { updateExplainSettings } from "@/server/explain/service";
-import { createDeviceKey, revokeDeviceKey } from "@/server/ingestion/shortcut/keys";
+import { createDeviceKey, revokeDeviceKey, type KeyScope } from "@/server/ingestion/shortcut/keys";
 import { disconnectSheets, syncSheets } from "@/server/sheets/service";
 import type { KeyState } from "./device-keys";
 
@@ -95,12 +95,14 @@ export async function setRuleReasonAction(_prev: ActionState, fd: FormData): Pro
 
 export async function createDeviceKeyAction(_prev: KeyState, fd: FormData): Promise<KeyState> {
   const user = await requireUser();
+  // createDeviceKey refuses any other value.
+  const scope = (formString(fd, "scope") ?? "full") as KeyScope;
   try {
-    const { key } = await createDeviceKey(db(), user.id, formString(fd, "name") ?? "");
+    const { key } = await createDeviceKey(db(), user.id, formString(fd, "name") ?? "", scope);
     revalidatePath("/settings");
-    return { error: null, key, endpoint: new URL("/api/ingest/shortcut", env().APP_ORIGIN).toString() };
+    return { error: null, key, scope, endpoint: new URL("/api/ingest/shortcut", env().APP_ORIGIN).toString() };
   } catch (err) {
-    if (err instanceof DomainError) return { error: err.message, key: null, endpoint: null };
+    if (err instanceof DomainError) return { error: err.message, key: null, endpoint: null, scope: null };
     throw err;
   }
 }
@@ -114,7 +116,7 @@ export async function revokeDeviceKeyAction(_prev: ActionState, fd: FormData): P
       if (err instanceof NotFoundError) throw new DomainError("not_found", "That key is already revoked.");
       throw err;
     }
-    return done("Key revoked. Shortcuts using it stop working immediately.");
+    return done("Key revoked. Anything using it stops working immediately.");
   });
 }
 

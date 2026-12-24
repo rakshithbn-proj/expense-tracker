@@ -48,3 +48,37 @@ test("an iPhone Shortcut key works end to end, and stops working when revoked", 
   expect((await send(`Bearer ${key}`, { kind: "quick_add", amount: 1 })).status()).toBe(401);
   await phone.dispose();
 });
+
+test("a send-only key can send SMS but never read payments", async ({ page, baseURL }, testInfo) => {
+  await signIn(page);
+  await page.goto("/settings");
+  const create = async (name: string, usedBy?: string) => {
+    await page.getByLabel("New key name").fill(name);
+    if (usedBy) await page.getByLabel("Used by").selectOption({ label: usedBy });
+    await page.getByRole("button", { name: "Create key" }).click();
+    await expect(page.getByRole("listitem").filter({ hasText: name })).toBeVisible();
+    return page.getByTestId("device-key-value").inputValue();
+  };
+  const stamp = `${testInfo.project.name} ${Date.now()}`;
+  const fullName = `Full ${stamp}`;
+  const sendName = `Android ${stamp}`;
+  const full = await create(fullName);
+  const sendOnly = await create(sendName, "Android SMS forwarder (send only)");
+  await expect(page.getByText("docs/setup/android-sms.md")).toBeVisible();
+  await expect(page.getByRole("listitem").filter({ hasText: sendName }).getByText("Send only")).toBeVisible();
+  await expect(page.getByRole("listitem").filter({ hasText: fullName }).getByText("Send only")).toHaveCount(0);
+
+  const phone = await playwrightRequest.newContext({ baseURL });
+  const auth = (key: string) => ({ Authorization: `Bearer ${key}` });
+  const sent = await phone.post("/api/ingest/shortcut", { headers: auth(sendOnly), data: { kind: "quick_add", amount: "2", merchant: `Send only ${stamp}` } });
+  expect(sent.status()).toBe(200);
+
+  const read = await phone.get("/api/ingest/explain?manual=1", { headers: auth(sendOnly) });
+  expect(read.status()).toBe(403);
+  expect(await read.json()).toEqual({ error: "This key can only send messages" });
+  const answer = await phone.post("/api/ingest/explain", { headers: auth(sendOnly), data: { id: "00000000-0000-4000-8000-000000000000", category: "Food" } });
+  expect(answer.status()).toBe(403);
+  expect((await answer.json()).message).toBe("This key can only send messages");
+  expect((await phone.get("/api/ingest/explain", { headers: auth(full) })).status()).toBe(200);
+  await phone.dispose();
+});

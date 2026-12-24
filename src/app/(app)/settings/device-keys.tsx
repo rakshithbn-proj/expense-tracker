@@ -3,11 +3,11 @@
 import { useActionState, useState } from "react";
 import { buttonClass, inputClass, secondaryButtonClass } from "@/components/ui";
 
-export type KeyState = { error: string | null; key: string | null; endpoint: string | null };
+export type KeyState = { error: string | null; key: string | null; endpoint: string | null; scope: "full" | "submit" | null };
 
-// Creates a Shortcut key and shows it exactly once, with the endpoint to paste into the Shortcut.
+// Creates a phone key and shows it exactly once, with the endpoint to paste into the phone.
 export function DeviceKeyCreator({ action }: { action: (prev: KeyState, fd: FormData) => Promise<KeyState> }) {
-  const [state, formAction, pending] = useActionState(action, { error: null, key: null, endpoint: null });
+  const [state, formAction, pending] = useActionState(action, { error: null, key: null, endpoint: null, scope: null });
   const [copied, setCopied] = useState<string | null>(null);
   const copy = async (label: string, value: string) => {
     try {
@@ -24,6 +24,13 @@ export function DeviceKeyCreator({ action }: { action: (prev: KeyState, fd: Form
         <label className="flex flex-1 flex-col gap-1 text-xs text-muted">
           New key name
           <input name="name" required maxLength={60} placeholder="e.g. My iPhone" className={inputClass} />
+        </label>
+        <label className="flex flex-col gap-1 text-xs text-muted">
+          Used by
+          <select name="scope" defaultValue="full" className={inputClass}>
+            <option value="full">iPhone Shortcut</option>
+            <option value="submit">Android SMS forwarder (send only)</option>
+          </select>
         </label>
         <button type="submit" disabled={pending} className={buttonClass}>
           {pending ? "Creating…" : "Create key"}
@@ -49,7 +56,11 @@ export function DeviceKeyCreator({ action }: { action: (prev: KeyState, fd: Form
               </button>
             </div>
           ))}
-          <p className="text-xs text-muted">Paste both into the Shortcut as described in docs/setup/iphone-shortcut.md.</p>
+          <p className="text-xs text-muted">
+            {state.scope === "submit"
+              ? "Paste both into the Android SMS forwarder as described in docs/setup/android-sms.md."
+              : "Paste both into the Shortcut as described in docs/setup/iphone-shortcut.md."}
+          </p>
         </div>
       )}
     </div>

@@ -47,6 +47,8 @@ const PARSER_NOTES: Record<string, { merchant: string; reference: string; limita
   rbl: { merchant: "Amount, card, merchant, date", reference: "None", limitations: "The alert has no time of day, only the date." },
 };
 
+const SMS_BANKS = "Parsed: ICICI Bank and SBI account debits, and Bank of Baroda UPI payments and ATM withdrawals.";
+
 export async function captureCapabilities(db: Database, userId: string): Promise<Capability[]> {
   const configured = (() => {
     try {
@@ -60,27 +62,35 @@ export async function captureCapabilities(db: Database, userId: string): Promise
     .select()
     .from(sourceHealth)
     .where(and(eq(sourceHealth.userId, userId), eq(sourceHealth.sourceType, "gmail")));
+  // The scope of the key that sent a row tells the Android forwarder from the iPhone Shortcut.
+  // Read from the row's source, so it holds for worker retries and revoked keys too.
   const lastByParser = await db
-    .select({ sourceType: transactionSources.sourceType, parserId: transactionSources.parserId, last: max(transactionSources.processedAt) })
+    .select({ sourceType: transactionSources.sourceType, parserId: transactionSources.parserId, scope: deviceKeys.scope, last: max(transactionSources.processedAt) })
     .from(transactionSources)
+    .leftJoin(deviceKeys, eq(transactionSources.sourceIdentifier, sql`'device:' || ${deviceKeys.id}`))
     .where(and(eq(transactionSources.userId, userId), eq(transactionSources.parseStatus, "parsed"), isNotNull(transactionSources.parserId)))
-    .groupBy(transactionSources.sourceType, transactionSources.parserId);
+    .groupBy(transactionSources.sourceType, transactionSources.parserId, deviceKeys.scope);
   // Parser ids are per bank ("icici.card", "icici.sms_..."), so always split by where it came from:
   // an ICICI SMS must never make the ICICI Gmail source look tested.
   const fromGmail = lastByParser.filter((r) => r.sourceType === "gmail");
   const fromSms = lastByParser.filter((r) => r.sourceType === "shortcut" && r.parserId?.includes(".sms_"));
-  const lastSms = fromSms
-    .map((r) => r.last)
-    .filter((d): d is Date => d !== null)
-    .sort((a, b) => b.getTime() - a.getTime())[0] ?? null;
+  const latestSms = (android: boolean) =>
+    fromSms
+      .filter((r) => (r.scope === "submit") === android)
+      .map((r) => r.last)
+      .filter((d): d is Date => d !== null)
+      .sort((a, b) => b.getTime() - a.getTime())[0] ?? null;
+  const lastSms = latestSms(false);
+  const lastAndroidSms = latestSms(true);
 
   const activeKeys = await db
-    .select({ id: deviceKeys.id })
+    .select({ scope: deviceKeys.scope })
     .from(deviceKeys)
     .where(and(eq(deviceKeys.userId, userId), sql`${deviceKeys.revokedAt} is null`));
-  const lastQuickAdd = lastByParser.find((r) => r.parserId === "shortcut.quick_add")?.last ?? null;
+  const hasKey = (scope: "full" | "submit") => activeKeys.some((k) => k.scope === scope);
+  const lastQuickAdd = lastByParser.find((r) => r.parserId === "shortcut.quick_add" && r.scope !== "submit")?.last ?? null;
   const shortcutStatus = (built: boolean): CaptureStatus =>
-    activeKeys.length === 0 ? "Not configured" : built ? (lastQuickAdd ? "Tested successfully" : "Available for testing") : "Partially supported";
+    !hasKey("full") ? "Not configured" : built ? (lastQuickAdd ? "Tested successfully" : "Available for testing") : "Partially supported";
 
   const gmailStatus = (parserId: string): CaptureStatus => {
     if (!configured) return "Not configured";
@@ -155,10 +165,25 @@ export async function captureCapabilities(db: Database, userId: string): Promise
         reference: "Often (UPI reference)",
         tested: lastSms ? "Real bank SMS captured from your iPhone" : "Endpoint tested; not yet tested from your iPhone",
         limitations:
-          "Parsed: ICICI Bank account UPI debits. Other SMS are kept (masked) in “Needs a look” and become the samples for new parsers. Whether the automation runs every time without a tap is still being checked.",
+          `${SMS_BANKS} Other SMS are kept (masked) in “Needs a look” and become the samples for new parsers. Whether the automation runs every time without a tap is still being checked.`,
         status: shortcutStatus(false),
       }),
       lastSuccessAt: lastSms,
+    },
+    {
+      ...fixed({
+        id: "android.sms",
+        name: "Bank SMS via an Android SMS forwarder",
+        mechanism: "A forwarder app on the Android phone sends matching SMS to the app",
+        mode: "Automatic",
+        permissions: "A send-only device key in the forwarder, and SMS access on that phone",
+        merchantAndAmount: "Depends on each bank's SMS",
+        reference: "Often (UPI reference)",
+        tested: lastAndroidSms ? "Real bank SMS captured from the Android phone" : "Endpoint tested; not yet tested from an Android phone",
+        limitations: `${SMS_BANKS} Other SMS formats are kept (masked) in “Needs a look” and become the samples for new parsers. Setup: docs/setup/android-sms.md.`,
+        status: hasKey("submit") ? "Partially supported" : "Not configured",
+      }),
+      lastSuccessAt: lastAndroidSms,
     },
     fixed({
       id: "iphone.share",

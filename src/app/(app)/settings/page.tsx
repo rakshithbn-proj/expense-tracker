@@ -190,13 +190,13 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
         <Definition>Deactivated categories keep their past transactions but aren&apos;t offered for new ones.</Definition>
       </Card>
 
-      <Card title="iPhone Shortcut keys">
+      <Card title="Phone keys">
         {keys.length > 0 && (
           <ul className="mb-4 flex flex-col">
             {keys.map((k) => (
               <li key={k.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-border py-2 text-sm first:border-t-0">
                 <span>
-                  <strong>{k.name}</strong> <span className="font-mono text-xs text-muted">{k.keyPrefix}…</span>
+                  <strong>{k.name}</strong> <span className="font-mono text-xs text-muted">{k.keyPrefix}…</span> {k.scope === "submit" && <Badge>Send only</Badge>}
                   <span className="block text-xs text-muted">
                     Created {formatDateTime(k.createdAt.toISOString())} · {k.lastUsedAt ? `last used ${formatDateTime(k.lastUsedAt.toISOString())}` : "never used"}
                   </span>
@@ -214,9 +214,9 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
         )}
         <DeviceKeyCreator action={createDeviceKeyAction} />
         <Definition>
-          A key lets a Shortcut on your phone send transactions to this app, and nothing else: it can&apos;t read your data. Only a fingerprint of
-          it is stored. It sits inside the Shortcut, so never share that Shortcut; if you do, or lose the phone, revoke the key here. Each key is
-          limited to 120 submissions an hour.
+          A key lets a phone send transactions to this app. An iPhone Shortcut key can also read the payments waiting to be explained, and answer
+          them. A send-only key can&apos;t read your payments. Only a fingerprint of a key is stored. It sits inside the Shortcut or forwarder app,
+          so never share that; if you do, or lose the phone, revoke the key here. Each key is limited to 120 submissions an hour.
         </Definition>
       </Card>
 

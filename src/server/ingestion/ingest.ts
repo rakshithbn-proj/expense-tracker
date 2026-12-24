@@ -1,11 +1,12 @@
 import "server-only";
-import { and, eq, gte, isNull, lte, ne, sql } from "drizzle-orm";
-import { addDays } from "@/lib/dates";
+import { and, eq, isNull, ne } from "drizzle-orm";
 import type { AccountType, CaptureMethod } from "@/lib/finance-types";
 import { paiseToDecimal } from "@/lib/money";
 import type { Database } from "@/server/db/client";
-import { financialAccounts, transactions } from "@/server/db/schema";
+import { financialAccounts, transactions, users } from "@/server/db/schema";
 import { createAccount } from "@/server/finance/accounts-service";
+import type { Executor } from "@/server/finance/db-types";
+import { hasSimilar, POSSIBLE_DUPLICATE, reportedAmount } from "@/server/finance/duplicates";
 import { createTransaction } from "@/server/finance/transactions-service";
 import { nameKey, ownAccountNames } from "@/server/env";
 import type { ParsedAlert } from "./email/types";
@@ -21,7 +22,7 @@ const normalizeInstitution = (s: string) => s.toLowerCase().replace(/[^a-z]/g, "
 // Finds the user's account that the alert refers to, or creates it from what the alert states
 // (institution, card or account type, last digits). Never guesses between several candidates.
 export async function resolveAccount(
-  db: Database,
+  db: Executor,
   userId: string,
   e: Pick<CapturedEvent, "institutionKey" | "institutionName" | "accountType" | "accountLast">,
 ): Promise<{ id: string; created: boolean } | null> {
@@ -53,20 +54,29 @@ export function asOwnTransfer<E extends Pick<CapturedEvent, "merchant" | "transa
   return ownNames.includes(nameKey(e.merchant)) ? { ...e, transactionType: "internal_transfer" } : e;
 }
 
-// The amount the bank reported: the user's own edit (say, to their share of a split) mustn't
-// stop a second alert for the same payment from matching.
-const reportedAmount = sql<string>`coalesce(${transactions.originalAmount}, ${transactions.amount})`;
+// OWN_ACCOUNT_NAMES names the reviewer's own accounts, so it never applies to a reviewed login.
+export async function ownNamesFor(db: Executor, userId: string): Promise<string[]> {
+  const [user] = await db.select({ reviewerId: users.reviewerId }).from(users).where(eq(users.id, userId));
+  return user?.reviewerId ? [] : ownAccountNames();
+}
 
-export async function ingestEvent(
-  db: Database,
-  userId: string,
-  e: CapturedEvent,
-  opts: { captureMethod: CaptureMethod; deduplicationKey: string },
-): Promise<IngestResult> {
-  e = asOwnTransfer(e, ownAccountNames());
+type IngestOptions = { captureMethod: CaptureMethod; deduplicationKey: string };
+
+// One event at a time per login, so copies arriving together can't both miss each other and record
+// the payment, or a new account, twice. Taken before any other lock, so it can't deadlock.
+export async function ingestEvent(db: Database, userId: string, e: CapturedEvent, opts: IngestOptions): Promise<IngestResult> {
+  return db.transaction(async (tx) => {
+    await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for("no key update");
+    return ingestLocked(tx, userId, e, opts);
+  });
+}
+
+async function ingestLocked(db: Executor, userId: string, e: CapturedEvent, opts: IngestOptions): Promise<IngestResult> {
+  e = asOwnTransfer(e, await ownNamesFor(db, userId));
   const account = await resolveAccount(db, userId, e);
 
   // The same payment reported again with the same reference (e.g. a duplicate alert).
+  // A credit with a debit's reference is the other side of a transfer, not the same payment.
   if (e.referenceId) {
     const [same] = await db
       .select({ id: transactions.id })
@@ -75,7 +85,30 @@ export async function ingestEvent(
         and(
           eq(transactions.userId, userId),
           eq(transactions.referenceId, e.referenceId),
+          eq(transactions.direction, e.direction),
           eq(reportedAmount, paiseToDecimal(e.amountPaise)),
+          isNull(transactions.voidedAt),
+        ),
+      )
+      .limit(1);
+    if (same) return { transactionId: same.id, matchStatus: "matched_existing" };
+  }
+
+  // The same SMS again when either copy has lost its reference to masking: the bank's exact time
+  // identifies it. SMS only, because card emails may print just the minute.
+  if (e.sourceTimestamp && opts.captureMethod === "auto_sms") {
+    const [same] = await db
+      .select({ id: transactions.id })
+      .from(transactions)
+      .where(
+        and(
+          eq(transactions.userId, userId),
+          account ? eq(transactions.financialAccountId, account.id) : isNull(transactions.financialAccountId),
+          eq(transactions.captureMethod, "auto_sms"),
+          eq(transactions.sourceTimestamp, e.sourceTimestamp),
+          eq(transactions.direction, e.direction),
+          eq(reportedAmount, paiseToDecimal(e.amountPaise)),
+          e.referenceId ? isNull(transactions.referenceId) : undefined,
           isNull(transactions.voidedAt),
         ),
       )
@@ -87,25 +120,10 @@ export async function ingestEvent(
   const reviewReasons = [...e.uncertain];
   let possibleDuplicate = false;
   if (account) {
-    const [similar] = await db
-      .select({ id: transactions.id })
-      .from(transactions)
-      .where(
-        and(
-          eq(transactions.userId, userId),
-          eq(transactions.financialAccountId, account.id),
-          eq(reportedAmount, paiseToDecimal(e.amountPaise)),
-          eq(transactions.direction, e.direction),
-          ne(transactions.captureMethod, opts.captureMethod),
-          isNull(transactions.voidedAt),
-          gte(transactions.transactionDate, addDays(e.transactionDate, -1)),
-          lte(transactions.transactionDate, addDays(e.transactionDate, 1)),
-        ),
-      )
-      .limit(1);
-    if (similar) {
+    const payment = { userId, accountId: account.id, amount: paiseToDecimal(e.amountPaise), direction: e.direction, date: e.transactionDate };
+    if (await hasSimilar(db, payment, ne(transactions.captureMethod, opts.captureMethod))) {
       possibleDuplicate = true;
-      reviewReasons.push("possible duplicate of a transaction already recorded");
+      reviewReasons.push(POSSIBLE_DUPLICATE);
     }
   } else if (e.accountLast) {
     reviewReasons.push("more than one account matches the card or account digits");

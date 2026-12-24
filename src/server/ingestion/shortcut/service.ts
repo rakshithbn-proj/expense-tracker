@@ -18,7 +18,7 @@ import { parseSms } from "../sms/parsers";
 import { deviceSourceIdentifier, type AuthenticatedDevice } from "./keys";
 
 const UNRECOGNIZED_KEEP_MS = 7 * 86_400_000;
-const SOURCE = { type: "shortcut" as const, name: "iPhone Shortcut" };
+const SOURCE_NAMES = { full: "iPhone Shortcut", submit: "Android SMS forwarder" };
 
 const id = z.string().trim().max(100).optional();
 const amount = z.union([z.number(), z.string()]).transform((v, ctx) => {
@@ -103,6 +103,10 @@ async function quickAddAccount(db: Database, userId: string, card: string): Prom
 
 export async function submitFromDevice(db: Database, device: AuthenticatedDevice, raw: unknown, now = new Date()): Promise<SubmitResult> {
   const submission = submissionSchema.parse(raw);
+  // Checked before any lookup: a send-only key mustn't learn which cards the app knows.
+  if (submission.kind === "quick_add" && submission.card && device.scope !== "full") {
+    throw new DomainError("card_not_allowed", "This key can't choose a card. Send it without one; nothing was saved.");
+  }
   const accountId = submission.kind === "quick_add" && submission.card ? await quickAddAccount(db, device.userId, submission.card) : null;
   const sourceMessageId = submissionKey(submission, now);
   const payload = submission.kind === "quick_add" ? { kind: "quick_add" } : { kind: submission.kind, sender: submission.kind === "sms" ? submission.sender : undefined, text: submission.text };
@@ -125,7 +129,7 @@ export async function submitFromDevice(db: Database, device: AuthenticatedDevice
     // Kept in the queue; the worker retries it.
     return resultFor(row);
   }
-  await recordHealth(db, device.userId, SOURCE, { ok: true }, now);
+  await recordHealth(db, device.userId, { type: "shortcut", name: SOURCE_NAMES[device.scope] }, { ok: true }, now);
   const [done] = await db.select().from(transactionSources).where(eq(transactionSources.id, row.id));
   return resultFor(done);
 }

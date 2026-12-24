@@ -18,6 +18,7 @@ import { recordAudit } from "@/server/audit";
 import type { Database } from "@/server/db/client";
 import { auditEvents, financialAccounts, transactions } from "@/server/db/schema";
 import { DomainError, NotFoundError } from "@/server/errors";
+import { copyToSharedLogin, markCopyReversed, matchCategoryFor, retypeCopy } from "@/server/sharing/service";
 import { summarize, type LedgerTransaction, type ParentInfo, type PeriodSummary } from "./accounting";
 import { assertCategoryOwned, getSystemCategoryId } from "./categories-service";
 import type { Executor } from "./db-types";
@@ -148,12 +149,14 @@ async function assertAccountOwned(db: Executor, userId: string, accountId: strin
 }
 
 const SPENDING_TYPES: TransactionType[] = ["purchase", "fee"];
+// Rules only file these under a category; they don't make a refund or withdrawal count as spending.
+const RULE_TYPES: TransactionType[] = [...SPENDING_TYPES, "refund", "cash_withdrawal"];
 
 // The single entry point for new transactions, used by manual entry, the sample seed and
 // (from Milestone 4) every automatic capture source. Re-submitting the same deduplication
 // key returns the existing transaction instead of creating a second one.
 export async function createTransaction(
-  db: Database,
+  db: Executor,
   userId: string,
   rawInput: CreateTransactionInput,
   origin: { captureMethod: CaptureMethod; isSample?: boolean; reviewReasons?: string[] },
@@ -182,7 +185,7 @@ export async function createTransaction(
     // A rule that also carries a "why" answers the payment completely, so the iPhone Explain
     // prompt skips it.
     let ruleReason: string | null = null;
-    if (!categoryId && (SPENDING_TYPES.includes(input.transactionType) || input.transactionType === "refund")) {
+    if (!categoryId && RULE_TYPES.includes(input.transactionType)) {
       const rule = matchCategoryRule(await loadActiveRules(tx, userId), {
         merchantNormalized,
         originalDescription: input.originalDescription,
@@ -248,6 +251,7 @@ export async function createTransaction(
     } else if (row.transactionType === "internal_transfer" || row.transactionType === "card_settlement") {
       result = await autoPairTransfer(tx, userId, row);
     }
+    await copyToSharedLogin(tx, result.id);
     return { transaction: toDto(result), created: true };
   });
 }
@@ -261,9 +265,10 @@ async function autoLinkUndo(tx: Executor, userId: string, row: Row): Promise<Row
   }
   const best = pickConfident(scoreRefundCandidates(toMatchable(row), candidates));
   if (best) {
-    return row.transactionType === "refund"
-      ? linkRefundIn(tx, userId, row.id, best.id, "auto")
-      : linkReversalIn(tx, userId, row.id, best.id, "auto");
+    if (row.transactionType === "refund") return linkRefundIn(tx, userId, row.id, best.id, "auto");
+    const linked = await linkReversalIn(tx, userId, row.id, best.id, "auto");
+    await markCopyReversed(tx, best.id);
+    return linked;
   }
   return markReview(tx, row, `${row.transactionType} not linked to its original transaction`);
 }
@@ -290,7 +295,9 @@ async function autoPairTransfer(tx: Executor, userId: string, row: Row): Promise
   const accounts = await accountTypes(tx, userId);
   const match = findTransferCounterpart(toMatchable(row), candidates.map(toMatchable), accounts);
   if (!match) return markReview(tx, row, "transfer side not matched");
-  await linkTransferIn(tx, userId, row.id, match.counterpartId, "auto");
+  const { kind } = await linkTransferIn(tx, userId, row.id, match.counterpartId, "auto");
+  const previousType = candidates.find((c) => c.id === match.counterpartId)!.transactionType;
+  await retypeCopy(tx, match.counterpartId, previousType, kind);
   return (await getRow(tx, userId, row.id))!;
 }
 
@@ -519,7 +526,7 @@ export const correctionSchema = z
   .strict();
 export type CorrectionInput = z.input<typeof correctionSchema>;
 
-export async function correctTransaction(db: Database, userId: string, id: string, rawPatch: CorrectionInput) {
+export async function correctTransaction(db: Executor, userId: string, id: string, rawPatch: CorrectionInput) {
   const patch = correctionSchema.parse(rawPatch);
   return db.transaction(async (tx) => {
     const before = await requireRow(tx, userId, id);
@@ -590,6 +597,8 @@ export async function correctTransaction(db: Database, userId: string, id: strin
         after: JSON.stringify(snapshot(after)),
       },
     });
+    // Only on a move: re-saving the same account could deadlock with shareAccount().
+    if (after.financialAccountId !== before.financialAccountId) await copyToSharedLogin(tx, id);
 
     let rule = null;
     if (patch.createRule) {
@@ -604,7 +613,28 @@ export async function correctTransaction(db: Database, userId: string, id: strin
         reason: after.reason ?? undefined,
       });
     }
+    if (patch.markExplained) await answerCopy(tx, after, !!patch.createRule);
     return { transaction: toDto(after), ruleId: rule?.id ?? null };
+  });
+}
+
+// Gives a payment's answer (category and why) to its linked copy in another login, unless it's
+// been answered there. Call after updating the original, so its row is locked before the copy.
+async function answerCopy(tx: Executor, original: Row, remember: boolean) {
+  const [copy] = await tx
+    .select()
+    .from(transactions)
+    .where(and(eq(transactions.copiedFromId, original.id), isNull(transactions.voidedAt), isNull(transactions.explainedAt)))
+    .for("no key update");
+  if (!copy) return;
+  const categoryId = (await matchCategoryFor(tx, copy.userId, original.categoryId)) ?? copy.categoryId;
+  await correctTransaction(tx, copy.userId, copy.id, {
+    categoryId,
+    reason: original.reason,
+    markExplained: true,
+    markReviewed: categoryId && copy.reviewReason === "uncategorized" ? true : undefined,
+    // The copy may have been renamed to something a rule can't match on: the answer still counts.
+    createRule: remember && categoryId && (normalizeMerchant(copy.merchantNormalized)?.length ?? 0) >= 2 ? true : undefined,
   });
 }
 
@@ -648,6 +678,7 @@ export async function restoreTransaction(db: Database, userId: string, id: strin
       .where(eq(transactions.id, id))
       .returning();
     await recordAudit(tx, { userId, entityType: "transaction", entityId: id, action: "restore" });
+    await copyToSharedLogin(tx, id);
     return toDto(after);
   });
 }
@@ -780,7 +811,7 @@ async function linkTransferIn(tx: Executor, userId: string, aId: string, bId: st
 
   const types = await accountTypes(tx, userId);
   const credit = a.direction === "credit" ? a : b;
-  const kind = types.get(credit.financialAccountId!) === "credit_card" ? "card_settlement" : "internal_transfer";
+  const kind = types.get(credit.financialAccountId!) === "credit_card" ? ("card_settlement" as const) : ("internal_transfer" as const);
   const groupId = randomUUID();
 
   for (const r of [a, b]) {

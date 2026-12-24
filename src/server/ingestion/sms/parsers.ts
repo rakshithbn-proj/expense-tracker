@@ -1,4 +1,5 @@
-import { amount, cleanMerchant, dateUncertainty, parseDayFirst, parseMonthName } from "../email/parse-helpers";
+import { isValidDate } from "@/lib/dates";
+import { amount, cleanMerchant, dateUncertainty, istTimestamp, parseDayFirst, parseMonthName } from "../email/parse-helpers";
 import type { ParsedAlert, ParseResult } from "../email/types";
 
 // Bank SMS formats, each written from a real SMS. Matched on the text alone: the Shortcut that
@@ -28,11 +29,57 @@ const sbi = { institutionKey: "sbi", institutionName: "State Bank of India" } as
 const SBI_ACCT_TRANSFER_DEBIT =
   /Your A\/C [X*•\d]*?(\d{4}) Debited INR ([\d,]+(?:\.\d{1,2})?) on (\d{1,2}\/\d{1,2}\/\d{2,4}) ?-? ?Transferred to (.+?)\.? Avl Bal(?:ance)? INR [\d,]+(?:\.\d{1,2})? ?-? ?SBI\b/i;
 
+const bob = { institutionKey: "bankofbaroda", institutionName: "Bank of Baroda" } as const;
+
+// Both formats must start the message and end with the bank's "-BOB" helpline, so "Failed: Rs..."
+// or another bank's similar wording waits for review. Group 1 is the description: no balance.
+// "Rs.250.00 Dr. from A/C XXXXXX4321 and Cr. to corner.shop@axb. Ref:600000000001.
+// AvlBal:Rs1000.50(2026:12:20 06:50:54). Not you? Call 18005700/5000-BOB". A kept excerpt has "•"
+// for most digits of the reference and of a digits-only UPI ID.
+const BOB_UPI_DEBIT =
+  /^(Rs\.? ?([\d,]+(?:\.\d{1,2})?) Dr\. from A\/C [X*•\d]*?(\d{4}) and Cr\. to ([\w.•-]+@[\w.-]+?)\.? Ref: ?([\d•]+))\.? AvlBal:[^(]*\((\d{4}:\d{2}:\d{2}) (\d{2}:\d{2}:\d{2})\).*-BOB\b/i;
+
+// "Rs. 2000.00 withdrawn from A/c ... 4321 at ATM TID 00000001 Ref. 600000000002 Avlbl Amt:Rs.
+// 1000.50(08-09-2026 14:09:12). In case your a/c is debited but cash is not dispensed from the ATM,
+// the transaction will be automatically reversed within 48 hours. ... call 18005700-BOB."
+const BOB_ATM_WITHDRAWAL =
+  /^(Rs\.? ?([\d,]+(?:\.\d{1,2})?) withdrawn from A\/c [X*•.\d ]*?(\d{4}) at ATM TID \S+ Ref\. ?([\d•]+))\.? Avlbl Amt:[^(]*\((\d{2}-\d{2}-\d{4}) (\d{2}:\d{2}:\d{2})\).*-BOB\b/i;
+
 const withoutTitle = (name: string) => name.replace(/^(?:Mr|Mrs|Ms|Dr)(?:\.\s*|\s+)/i, "");
 
 export function parseSms(text: string, receivedAt: Date): ParseResult | null {
   const flat = text.replace(/\s+/g, " ").trim();
-  return parseIciciAcctUpiDebit(flat, receivedAt) ?? parseIciciAccInfoDebit(flat, receivedAt) ?? parseSbiAcctTransferDebit(flat, receivedAt);
+  return parseIciciAcctUpiDebit(flat, receivedAt) ?? parseIciciAccInfoDebit(flat, receivedAt) ?? parseSbiAcctTransferDebit(flat, receivedAt) ?? parseBob(flat, receivedAt);
+}
+
+function parseBob(flat: string, receivedAt: Date): ParseResult | null {
+  const upi = BOB_UPI_DEBIT.exec(flat);
+  const atm = upi ? null : BOB_ATM_WITHDRAWAL.exec(flat);
+  const m = upi ?? atm;
+  if (!m) return null;
+  const [reference, day, time] = m.slice(-3);
+  const yearFirst = day.replaceAll(":", "-");
+  const date = atm ? parseDayFirst(day) : isValidDate(yearFirst) ? yearFirst : null;
+  if (!date) return { kind: "unrecognized", reason: `bank of baroda sms: unreadable date "${day}"` };
+  const alert: ParsedAlert = {
+    ...bob,
+    accountType: "bank_account",
+    accountLast: m[3],
+    amountPaise: amount(m[2]),
+    currency: "INR",
+    direction: "debit",
+    status: "posted",
+    description: m[1],
+    transactionDate: date,
+    sourceTimestamp: istTimestamp(date, time),
+    // A masked excerpt (replayed on Retry) has lost the reference digits.
+    referenceId: /^\d{6,}$/.test(reference) ? reference : null,
+    uncertain: dateUncertainty(date, receivedAt),
+    ...(atm
+      ? { parserId: "bob.sms_atm_withdrawal", transactionType: "cash_withdrawal", merchant: "ATM withdrawal", paymentMethod: "cash" }
+      : { parserId: "bob.sms_upi_debit", transactionType: "purchase", merchant: cleanMerchant(m[4]), paymentMethod: "upi" }),
+  };
+  return { kind: "transaction", alert };
 }
 
 function parseIciciAccInfoDebit(flat: string, receivedAt: Date): ParseResult | null {
