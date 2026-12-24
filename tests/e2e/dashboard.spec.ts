@@ -38,6 +38,13 @@ test("dashboard applies the accounting rules: refunds, card bills and transfers"
 
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBe(0);
+
+  // Tapping the figure plays the story of the day and leaves the same number behind.
+  const figure = page.getByTestId("net-spending");
+  await figure.click();
+  await expect(figure).toHaveAttribute("data-playing");
+  await expect(figure).not.toHaveAttribute("data-playing", { timeout: 10_000 });
+  await expect(figure).toHaveText("₹2,600");
 });
 
 test("manual entry, review queue, filters and correction through the UI", async ({ page }, testInfo) => {

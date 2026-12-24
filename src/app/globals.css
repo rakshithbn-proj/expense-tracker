@@ -145,3 +145,28 @@ li:first-child > .bank-card {
 .bank-card-chip {
   background: linear-gradient(135deg, #e6cfa6, #a98b5c);
 }
+
+/* Line art of the net spending stories: a = grey line, b = accent line, c = faint line, f = accent fill, bg = page fill. */
+.story-art {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.story-art .a {
+  stroke: var(--muted);
+  stroke-width: 1.5;
+}
+.story-art .b {
+  stroke: var(--brand);
+  stroke-width: 2;
+}
+.story-art .c {
+  stroke: var(--series-compare);
+  opacity: 0.7;
+}
+.story-art .f {
+  fill: var(--brand);
+}
+.story-art .bg {
+  fill: var(--background);
+}
