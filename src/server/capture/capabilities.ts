@@ -47,6 +47,8 @@ const PARSER_NOTES: Record<string, { merchant: string; reference: string; limita
   rbl: { merchant: "Amount, card, merchant, date", reference: "None", limitations: "The alert has no time of day, only the date." },
 };
 
+const SMS_BANKS = "Parsed: ICICI Bank and SBI account debits, and Bank of Baroda UPI payments and ATM withdrawals.";
+
 export async function captureCapabilities(db: Database, userId: string): Promise<Capability[]> {
   const configured = (() => {
     try {
@@ -163,7 +165,7 @@ export async function captureCapabilities(db: Database, userId: string): Promise
         reference: "Often (UPI reference)",
         tested: lastSms ? "Real bank SMS captured from your iPhone" : "Endpoint tested; not yet tested from your iPhone",
         limitations:
-          "Parsed: ICICI Bank account UPI debits. Other SMS are kept (masked) in “Needs a look” and become the samples for new parsers. Whether the automation runs every time without a tap is still being checked.",
+          `${SMS_BANKS} Other SMS are kept (masked) in “Needs a look” and become the samples for new parsers. Whether the automation runs every time without a tap is still being checked.`,
         status: shortcutStatus(false),
       }),
       lastSuccessAt: lastSms,
@@ -178,7 +180,7 @@ export async function captureCapabilities(db: Database, userId: string): Promise
         merchantAndAmount: "Depends on each bank's SMS",
         reference: "Often (UPI reference)",
         tested: lastAndroidSms ? "Real bank SMS captured from the Android phone" : "Endpoint tested; not yet tested from an Android phone",
-        limitations: "Other SMS formats are kept (masked) in “Needs a look” and become the samples for new parsers. Setup: docs/setup/android-sms.md.",
+        limitations: `${SMS_BANKS} Other SMS formats are kept (masked) in “Needs a look” and become the samples for new parsers. Setup: docs/setup/android-sms.md.`,
         status: hasKey("submit") ? "Partially supported" : "Not configured",
       }),
       lastSuccessAt: lastAndroidSms,

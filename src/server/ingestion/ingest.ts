@@ -74,6 +74,7 @@ export async function ingestEvent(
   const account = await resolveAccount(db, userId, e);
 
   // The same payment reported again with the same reference (e.g. a duplicate alert).
+  // A credit with a debit's reference is the other side of a transfer, not the same payment.
   if (e.referenceId) {
     const [same] = await db
       .select({ id: transactions.id })
@@ -82,6 +83,7 @@ export async function ingestEvent(
         and(
           eq(transactions.userId, userId),
           eq(transactions.referenceId, e.referenceId),
+          eq(transactions.direction, e.direction),
           eq(reportedAmount, paiseToDecimal(e.amountPaise)),
           isNull(transactions.voidedAt),
         ),

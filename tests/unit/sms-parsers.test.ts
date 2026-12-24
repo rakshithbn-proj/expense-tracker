@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { nameKey } from "@/server/env";
+import { looksLikeTransaction } from "@/server/ingestion/email/parse-helpers";
 import { asOwnTransfer } from "@/server/ingestion/ingest";
 import { maskExcerpt } from "@/server/ingestion/mask";
 import { parseSms } from "@/server/ingestion/sms/parsers";
@@ -98,6 +99,92 @@ describe("bank SMS parsers", () => {
     expect(asOwnTransfer({ merchant: "RAVI KUMAR S", transactionType: "purchase" }, own).transactionType).toBe("purchase");
     expect(asOwnTransfer({ merchant: "ARUN K S", transactionType: "refund" }, own).transactionType).toBe("refund");
     expect(asOwnTransfer({ merchant: "ARUN K S", transactionType: "purchase" }, []).transactionType).toBe("purchase");
+  });
+
+  // Bank of Baroda (payee, digits, references and balances invented).
+  const bobUpi =
+    "Rs.250.00 Dr. from A/C XXXXXX4321 and Cr. to corner.shop@axb. Ref:600000000001. AvlBal:Rs1000.50(2026:12:20 06:50:54). Not you? Call 18005700/5000-BOB";
+  const bobAtm =
+    "Rs. 2000.00 withdrawn from A/c ... 4321 at ATM TID 00000001 Ref. 600000000002 Avlbl Amt:Rs. 1000.50(08-09-2026 14:09:12). In case your a/c is debited but cash is not dispensed from the ATM, the transaction will be automatically reversed within 48 hours. TC apply. If not used by you, call 18005700-BOB.";
+  const bobReceived = new Date("2026-12-20T01:21:00Z");
+  const bobAlert = (text: string, receivedAt = bobReceived) => {
+    const r = parseSms(text, receivedAt);
+    if (r?.kind !== "transaction") throw new Error(`not read: ${JSON.stringify(r)}`);
+    return r.alert;
+  };
+  const bob = { institutionKey: "bankofbaroda", institutionName: "Bank of Baroda", accountType: "bank_account", accountLast: "4321", direction: "debit", status: "posted" };
+
+  it("reads a Bank of Baroda UPI debit", () => {
+    const alert = bobAlert(bobUpi);
+    expect(alert).toMatchObject({
+      ...bob,
+      parserId: "bob.sms_upi_debit",
+      amountPaise: 250_00,
+      transactionType: "purchase",
+      merchant: "corner.shop@axb",
+      transactionDate: "2026-12-20",
+      sourceTimestamp: new Date("2026-12-20T06:50:54+05:30"),
+      paymentMethod: "upi",
+      referenceId: "600000000001",
+      uncertain: [],
+    });
+    expect(alert.description).not.toContain("1000.50");
+  });
+
+  it("reads a Bank of Baroda ATM withdrawal, whatever its boilerplate says", () => {
+    const alert = bobAlert(bobAtm, new Date("2026-09-08T08:40:00Z"));
+    expect(alert).toMatchObject({
+      ...bob,
+      parserId: "bob.sms_atm_withdrawal",
+      amountPaise: 2000_00,
+      transactionType: "cash_withdrawal",
+      merchant: "ATM withdrawal",
+      transactionDate: "2026-09-08",
+      sourceTimestamp: new Date("2026-09-08T14:09:12+05:30"),
+      paymentMethod: "cash",
+      referenceId: "600000000002",
+      uncertain: [],
+    });
+    expect(alert.description).not.toContain("1000.50");
+    expect(alert.description).not.toContain("reversed");
+  });
+
+  it.each(["CORNER.SHOP-1@AXB", "corner_shop.9000000001-2@axb", "9000000001@axb"])("reads the UPI ID %s", (upiId) => {
+    expect(bobAlert(bobUpi.replace("corner.shop@axb", upiId))).toMatchObject({ merchant: upiId, referenceId: "600000000001" });
+  });
+
+  it("reads Bank of Baroda SMS from their masked excerpts, large amounts included", () => {
+    for (const [text, small, large] of [
+      [bobUpi, "Rs.250.00", "Rs.250000.00"],
+      [bobAtm, "Rs. 2000.00", "Rs. 20000.00"],
+    ]) {
+      expect(bobAlert(maskExcerpt(text))).toMatchObject({ accountLast: "4321", referenceId: null });
+      const masked = maskExcerpt(text.replace(small, large).replace("1000.50", "100000.50"));
+      expect(bobAlert(masked).amountPaise).toBe(large.includes("250000") ? 250_000_00 : 20_000_00);
+    }
+    expect(bobAlert(maskExcerpt(bobUpi.replace("corner.shop", "9000000001"))).merchant).toBe("••••••0001@axb");
+  });
+
+  it("keeps a Bank of Baroda SMS with an impossible date for review", () => {
+    expect(parseSms(bobUpi.replace("2026:12:20", "2026:02:31"), bobReceived)?.kind).toBe("unrecognized");
+    expect(parseSms(bobAtm.replace("08-09-2026", "31-02-2026"), bobReceived)?.kind).toBe("unrecognized");
+  });
+
+  it("still records a Bank of Baroda payment whose time is impossible", () => {
+    expect(bobAlert(bobUpi.replace("06:50:54", "06:50:75"))).toMatchObject({ transactionDate: "2026-12-20", sourceTimestamp: null });
+  });
+
+  it("doesn't read a changed Bank of Baroda message, or another bank's, as a payment", () => {
+    for (const text of [`Failed: ${bobUpi}`, `Reversed: ${bobAtm}`, bobUpi.replace("-BOB", "-XYZ"), bobUpi.replace("Dr. from", "Cr. to").replace("Cr. to corner", "Dr. from corner")]) {
+      expect(parseSms(text, bobReceived), text).toBeNull();
+      expect(looksLikeTransaction(text, "JK-BOBSMS-S"), text).toBe(true);
+    }
+  });
+
+  it("keeps an unknown Dr./Cr. message for review", () => {
+    expect(looksLikeTransaction("Rs.90.00 Cr. to A/C XXXXXX4321 by NEFT", "JK-BOBSMS-S")).toBe(true);
+    expect(looksLikeTransaction(maskExcerpt("Rs.90000.00 Cr. to A/C XXXXXX4321 by NEFT"), "JK-BOBSMS-S")).toBe(true);
+    expect(looksLikeTransaction("Consult Dr. Rao for Rs. 500 at City Clinic", "")).toBe(false);
   });
 
   it("doesn't guess at formats it hasn't seen", () => {

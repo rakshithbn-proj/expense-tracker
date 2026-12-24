@@ -6,7 +6,7 @@ import { nameKey } from "@/server/env";
 import { NotFoundError } from "@/server/errors";
 import { createCategory, listCategories, updateCategory } from "@/server/finance/categories-service";
 import { createTransaction, getTransaction, listTransactions } from "@/server/finance/transactions-service";
-import { ownNamesFor } from "@/server/ingestion/ingest";
+import { ingestEvent, ownNamesFor, type CapturedEvent } from "@/server/ingestion/ingest";
 import { createOwner, createReviewedUser } from "@/server/users";
 import { closeTestDb, resetDb, testDb } from "../support/db";
 
@@ -65,6 +65,45 @@ describe("second login", () => {
     const second = await addSecond();
     expect(await ownNamesFor(testDb(), ownerId)).toEqual([nameKey("ARUN K S")]);
     expect(await ownNamesFor(testDb(), second.id)).toEqual([]);
+  });
+
+  const event: CapturedEvent = {
+    institutionKey: "examplebank",
+    institutionName: "Example Bank",
+    accountType: "bank_account",
+    accountLast: "4321",
+    transactionDate: "2026-12-20",
+    sourceTimestamp: null,
+    merchant: "Arun K S",
+    description: "Payment to Arun K S",
+    amountPaise: 100_00,
+    currency: "INR",
+    direction: "debit",
+    transactionType: "purchase",
+    status: "posted",
+    paymentMethod: "upi",
+    referenceId: "TESTREF1",
+    uncertain: [],
+  };
+  const ingest = (userId: string, e: CapturedEvent, deduplicationKey: string) =>
+    ingestEvent(testDb(), userId, e, { captureMethod: "auto_sms", deduplicationKey });
+
+  it("retypes a captured payment to an own name for the owner, not for the second login", async () => {
+    vi.stubEnv("OWN_ACCOUNT_NAMES", "ARUN K S");
+    const second = await addSecond();
+    const typeFor = async (userId: string) => (await getTransaction(testDb(), userId, (await ingest(userId, event, "sms:1")).transactionId)).transaction.transactionType;
+    expect(await typeFor(ownerId)).toBe("internal_transfer");
+    expect(await typeFor(second.id)).toBe("purchase");
+  });
+
+  it("records both sides of a payment between two accounts of one login, each once", async () => {
+    const credit: CapturedEvent = { ...event, accountLast: "8765", direction: "credit", transactionType: "income" };
+    const debitResult = await ingest(ownerId, event, "sms:1");
+    const creditResult = await ingest(ownerId, credit, "sms:2");
+    expect(creditResult.matchStatus).toBe("created");
+    expect(creditResult.transactionId).not.toBe(debitResult.transactionId);
+    expect(await ingest(ownerId, event, "sms:3")).toEqual({ transactionId: debitResult.transactionId, matchStatus: "matched_existing" });
+    expect(await ingest(ownerId, credit, "sms:4")).toEqual({ transactionId: creditResult.transactionId, matchStatus: "matched_existing" });
   });
 
   it("keeps the logins' transactions apart", async () => {

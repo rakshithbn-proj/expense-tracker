@@ -30,7 +30,7 @@ export function parseMonthName(s: string): string | null {
 // A wall-clock time printed in an Indian alert is India time (UTC+05:30).
 export function istTimestamp(date: string, time: string): Date | null {
   const m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(time.trim());
-  if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) return null;
+  if (!m || Number(m[1]) > 23 || Number(m[2]) > 59 || Number(m[3] ?? 0) > 59) return null;
   return new Date(`${date}T${pad(Number(m[1]))}:${m[2]}:${m[3] ?? "00"}+05:30`);
 }
 
@@ -53,7 +53,11 @@ export function cleanMerchant(s: string): string | null {
 // Something from a bank sender that looks like money moved, even if no template matched.
 export function looksLikeTransaction(text: string, subject: string): boolean {
   const s = `${subject} ${text}`;
-  return /(?:₹|\bRs\.?|\bINR)\s?\d/i.test(s) && /\b(debited|credited|spent|transaction|txn|payment|paid|withdrawn|refund|reversed|purchase|swiped|used)\b/i.test(s);
+  return (
+    /(?:₹|\bRs\.?|\bINR)\s?\d/i.test(s) &&
+    // "Dr." and "Cr." only as debit and credit ("Dr. from"), not as a doctor ("Dr. Rao").
+    /\b(?:debited|credited|spent|transaction|txn|payment|paid|withdrawn|refund|reversed|purchase|swiped|used|[DC]r\.\s*(?:from|to|by|in))\b/i.test(s)
+  );
 }
 
 // One-time passwords mean a payment was started, not completed; the bank sends a separate alert if

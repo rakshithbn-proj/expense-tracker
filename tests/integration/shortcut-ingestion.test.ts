@@ -223,6 +223,48 @@ describe("SMS and shared receipts", () => {
   });
 });
 
+describe("Bank of Baroda SMS", () => {
+  const upi = (upiId = "corner.shop@axb") =>
+    `Rs.250.00 Dr. from A/C XXXXXX4321 and Cr. to ${upiId}. Ref:600000000001. AvlBal:Rs1000.50(2026:10:24 06:50:54). Not you? Call 18005700/5000-BOB`;
+  const atm =
+    "Rs. 2000.00 withdrawn from A/c ... 4321 at ATM TID 00000001 Ref. 600000000002 Avlbl Amt:Rs. 1000.50(24-10-2026 10:09:12). In case your a/c is debited but cash is not dispensed from the ATM, the transaction will be automatically reversed within 48 hours. TC apply. If not used by you, call 18005700-BOB.";
+  const send = async (text: string, sender = "JK-BOBSMS-S") => submitFromDevice(testDb(), await device(), { kind: "sms", text, sender }, now);
+
+  it("records one payment when the same SMS arrives under two sender prefixes", async () => {
+    const first = await send(upi());
+    const second = await send(upi(), "AD-BOBSMS-S");
+    expect([first.status, second.status]).toEqual(["captured", "captured"]);
+    expect(second.transactionId).toBe(first.transactionId);
+    expect(await txs()).toHaveLength(1);
+    expect((await sources()).map((s) => s.matchStatus).sort()).toEqual(["created", "matched_existing"]);
+  });
+
+  it("records one ATM withdrawal, on the same account as UPI payments", async () => {
+    await send(upi());
+    await send(atm);
+    const rows = await txs();
+    expect(rows).toHaveLength(2);
+    const cash = rows.find((t) => t.transactionType === "cash_withdrawal")!;
+    expect(cash).toMatchObject({ amount: "2000.00", transactionStatus: "posted", direction: "debit", merchantName: "ATM withdrawal", needsReview: false });
+    const accounts = await testDb().select().from(financialAccounts).where(eq(financialAccounts.userId, userId));
+    expect(accounts).toHaveLength(1);
+    expect(accounts[0]).toMatchObject({ institutionName: "Bank of Baroda", maskedIdentifier: "4321" });
+    expect(new Set(rows.map((t) => t.financialAccountId))).toEqual(new Set([accounts[0].id]));
+  });
+
+  it("records a payment to a digits-only UPI ID", async () => {
+    expect((await send(upi("9000000001@axb"))).status).toBe("captured");
+    expect((await txs())[0]).toMatchObject({ merchantName: "9000000001@axb", merchantNormalized: null, amount: "250.00" });
+  });
+
+  it("keeps an unknown format for review, and still has it after a retry", async () => {
+    expect((await send("Rs.90000.00 Cr. to A/C XXXXXX4321 by NEFT")).status).toBe("needs_review");
+    await resetForRetry(testDb(), userId, "all-failed", now);
+    await processQueue(testDb(), { config: null, now: () => now });
+    expect((await sources())[0]).toMatchObject({ parseStatus: "unrecognized", payload: { excerpt: "Rs.90000.00 Cr. to A/C XXXXXX4321 by NEFT" } });
+  });
+});
+
 describe("SMS from a send-only key", () => {
   const icici = "ICICI Bank Acct XX123 debited for Rs 5.00 on 24-Oct-26; RAVI KUMAR S  credited. UPI:630099990001. Call 18002662 for dispute.";
   const cap = async (id: string) => (await captureCapabilities(testDb(), userId)).find((c) => c.id === id)!;
