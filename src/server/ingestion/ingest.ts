@@ -4,8 +4,9 @@ import { addDays } from "@/lib/dates";
 import type { AccountType, CaptureMethod } from "@/lib/finance-types";
 import { paiseToDecimal } from "@/lib/money";
 import type { Database } from "@/server/db/client";
-import { financialAccounts, transactions } from "@/server/db/schema";
+import { financialAccounts, transactions, users } from "@/server/db/schema";
 import { createAccount } from "@/server/finance/accounts-service";
+import type { Executor } from "@/server/finance/db-types";
 import { createTransaction } from "@/server/finance/transactions-service";
 import { nameKey, ownAccountNames } from "@/server/env";
 import type { ParsedAlert } from "./email/types";
@@ -53,6 +54,12 @@ export function asOwnTransfer<E extends Pick<CapturedEvent, "merchant" | "transa
   return ownNames.includes(nameKey(e.merchant)) ? { ...e, transactionType: "internal_transfer" } : e;
 }
 
+// OWN_ACCOUNT_NAMES names the reviewer's own accounts, so it never applies to a reviewed login.
+export async function ownNamesFor(db: Executor, userId: string): Promise<string[]> {
+  const [user] = await db.select({ reviewerId: users.reviewerId }).from(users).where(eq(users.id, userId));
+  return user?.reviewerId ? [] : ownAccountNames();
+}
+
 // The amount the bank reported: the user's own edit (say, to their share of a split) mustn't
 // stop a second alert for the same payment from matching.
 const reportedAmount = sql<string>`coalesce(${transactions.originalAmount}, ${transactions.amount})`;
@@ -63,7 +70,7 @@ export async function ingestEvent(
   e: CapturedEvent,
   opts: { captureMethod: CaptureMethod; deduplicationKey: string },
 ): Promise<IngestResult> {
-  e = asOwnTransfer(e, ownAccountNames());
+  e = asOwnTransfer(e, await ownNamesFor(db, userId));
   const account = await resolveAccount(db, userId, e);
 
   // The same payment reported again with the same reference (e.g. a duplicate alert).

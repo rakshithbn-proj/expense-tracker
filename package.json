@@ -17,6 +17,7 @@
     "db:migrate": "tsx --conditions=react-server scripts/migrate.ts",
     "user:create": "tsx --conditions=react-server scripts/user.ts create",
     "user:reset-password": "tsx --conditions=react-server scripts/user.ts reset-password",
+    "user:add-reviewed": "tsx --conditions=react-server scripts/user.ts add-reviewed",
     "db:seed:sample": "tsx --conditions=react-server scripts/seed-sample.ts",
     "worker": "tsx --conditions=react-server scripts/worker.ts",
     "app:start": "tsx --conditions=react-server scripts/app.ts start",

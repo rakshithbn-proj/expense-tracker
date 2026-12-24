@@ -42,6 +42,9 @@ export const users = pgTable("users", {
   lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
   // The day of the month on which spending months (totals, budgets, daily allowance) start.
   monthStartDay: integer("month_start_day").notNull().default(1),
+  // Set on a second login: whose Explain prompts also ask about this login's payments.
+  reviewerId: uuid("reviewer_id").references((): AnyPgColumn => users.id, { onDelete: "set null" }),
+  displayName: text("display_name"),
   ...timestamps,
 }, (t) => [check("users_month_start_day", sql`${t.monthStartDay} between 1 and 28`)]);
 
@@ -118,6 +121,8 @@ export const financialAccounts = pgTable(
     currency: text("currency").notNull().default("INR"),
     isActive: boolean("is_active").notNull().default(true),
     isSample: boolean("is_sample").notNull().default(false),
+    // Payments on this account are also copied into this login.
+    shareWithUserId: uuid("share_with_user_id").references(() => users.id, { onDelete: "set null" }),
     ...timestamps,
   },
   (t) => [
@@ -217,6 +222,8 @@ export const transactions = pgTable(
     transferGroupId: uuid("transfer_group_id"),
     deduplicationKey: text("deduplication_key"),
     captureMethod: captureMethodEnum("capture_method").notNull(),
+    // The other login's transaction this one is a linked copy of.
+    copiedFromId: uuid("copied_from_id").references((): AnyPgColumn => transactions.id, { onDelete: "set null" }),
     needsReview: boolean("needs_review").notNull().default(false),
     reviewReason: text("review_reason"),
     notes: text("notes"),
@@ -238,6 +245,7 @@ export const transactions = pgTable(
     uniqueIndex("transactions_user_dedup_uq")
       .on(t.userId, t.deduplicationKey)
       .where(sql`${t.deduplicationKey} is not null`),
+    uniqueIndex("transactions_copied_from_uq").on(t.copiedFromId).where(sql`${t.copiedFromId} is not null`),
     check("transactions_amount_positive", sql`${t.amount} > 0`),
     check("transactions_currency", sql`${t.currency} ~ '^[A-Z]{3}$'`),
     check("transactions_not_own_parent", sql`${t.parentTransactionId} is null or ${t.parentTransactionId} <> ${t.id}`),
@@ -321,7 +329,7 @@ export const gmailConnections = pgTable("gmail_connections", {
 });
 
 // Revocable keys for iPhone Shortcuts (Milestone 5). Only a SHA-256 hash is stored; the key is
-// shown once when created. A key can only submit transactions to the ingestion endpoint.
+// shown once when created. `scope` "submit" limits a key to submitting; "full" keys can do more.
 export const deviceKeys = pgTable(
   "device_keys",
   {
@@ -333,11 +341,12 @@ export const deviceKeys = pgTable(
     keyHash: text("key_hash").notNull().unique(),
     // First characters of the key, shown in the UI so the user can tell keys apart.
     keyPrefix: text("key_prefix").notNull(),
+    scope: text("scope").notNull().default("full"),
     lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("device_keys_user_idx").on(t.userId)],
+  (t) => [index("device_keys_user_idx").on(t.userId), check("device_keys_scope", sql`${t.scope} in ('full','submit')`)],
 );
 
 export const sourceHealth = pgTable(

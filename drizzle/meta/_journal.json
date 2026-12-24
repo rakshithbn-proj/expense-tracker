@@ -85,6 +85,13 @@
       "when": 1797092846214,
       "tag": "0011_month_start_day",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798084125325,
+      "tag": "0012_deep_karnak",
+      "breakpoints": true
     }
   ]
 }
