@@ -38,6 +38,8 @@ const HISTORY_LABELS: Record<string, string> = {
   link_reversal: "Linked as reversal",
   link_transfer: "Paired as transfer",
   unlink: "Unlinked",
+  copy: "Copied from a shared account",
+  update_copy: "Updated from the shared account",
 };
 
 function Fact({ label, children }: { label: string; children: React.ReactNode }) {

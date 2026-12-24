@@ -1,0 +1,175 @@
+import "server-only";
+import { and, asc, desc, eq, isNull, notExists, or, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+import { recordAudit } from "@/server/audit";
+import type { Database } from "@/server/db/client";
+import { categories, financialAccounts, transactions, users } from "@/server/db/schema";
+import { createAccount } from "@/server/finance/accounts-service";
+import type { Executor } from "@/server/finance/db-types";
+
+// Linked copies of a shared account's transactions, owned by a second login. Don't import the
+// transactions or explain service here: both import this file.
+
+type Account = typeof financialAccounts.$inferSelect;
+
+// The target's category with the same meaning: same default category, else same name in any case,
+// else a new one.
+export async function matchCategoryFor(tx: Executor, targetUserId: string, sourceCategoryId: string | null): Promise<string | null> {
+  if (!sourceCategoryId) return null;
+  const [source] = await tx.select().from(categories).where(eq(categories.id, sourceCategoryId));
+  if (!source) return null;
+
+  const sameKey = source.systemKey ? eq(categories.systemKey, source.systemKey) : sql`false`;
+  const find = async () => {
+    const [match] = await tx
+      .select({ id: categories.id })
+      .from(categories)
+      .where(and(eq(categories.userId, targetUserId), or(sameKey, sql`lower(${categories.name}) = lower(${source.name})`)))
+      .orderBy(desc(sql`coalesce(${sameKey}, false)`), desc(eq(categories.name, source.name)), asc(categories.createdAt))
+      .limit(1);
+    return match?.id ?? null;
+  };
+
+  const existing = await find();
+  if (existing) return existing;
+  const [added] = await tx
+    .insert(categories)
+    .values({ userId: targetUserId, name: source.name, systemKey: source.systemKey })
+    .onConflictDoNothing()
+    .returning({ id: categories.id });
+  // Another payment added it a moment ago.
+  if (!added) return find();
+  await recordAudit(tx, { userId: targetUserId, entityType: "category", entityId: added.id, action: "create" });
+  return added.id;
+}
+
+async function matchAccountFor(tx: Executor, targetUserId: string, source: Account): Promise<string> {
+  const [match] = await tx
+    .select({ id: financialAccounts.id })
+    .from(financialAccounts)
+    .where(
+      and(
+        eq(financialAccounts.userId, targetUserId),
+        sql`lower(${financialAccounts.institutionName}) = lower(${source.institutionName})`,
+        eq(financialAccounts.accountType, source.accountType),
+        eq(financialAccounts.maskedIdentifier, source.maskedIdentifier!),
+      ),
+    )
+    .orderBy(asc(financialAccounts.createdAt))
+    .limit(1);
+  return match?.id ?? (await createAccount(tx, targetUserId, source)).id;
+}
+
+export async function findCopy(tx: Executor, sourceId: string) {
+  const [copy] = await tx
+    .select({ id: transactions.id, userId: transactions.userId, explainedAt: transactions.explainedAt, voidedAt: transactions.voidedAt })
+    .from(transactions)
+    .where(eq(transactions.copiedFromId, sourceId));
+  return copy ?? null;
+}
+
+// Automatic pairing can change an earlier payment, which would leave its copy counted as spending.
+// A copy its owner has paired themselves is left alone.
+export async function updateCopy(
+  tx: Executor,
+  sourceId: string,
+  change: { transactionStatus: "reversed" } | { transactionType: "card_settlement" | "internal_transfer" },
+): Promise<void> {
+  const [copy] = await tx
+    .update(transactions)
+    .set({ ...change, updatedAt: new Date() })
+    .where(and(eq(transactions.copiedFromId, sourceId), isNull(transactions.transferGroupId)))
+    .returning({ id: transactions.id, userId: transactions.userId });
+  if (copy) await recordAudit(tx, { userId: copy.userId, entityType: "transaction", entityId: copy.id, action: "update_copy", metadata: change });
+}
+
+// Copies one transaction into the login its account is shared with. Safe to call again.
+export async function copyToSharedLogin(tx: Executor, sourceId: string): Promise<string | null> {
+  // Locked, so a pairing that changes this row meanwhile either is copied or finds the copy.
+  const [source] = await tx.select().from(transactions).where(eq(transactions.id, sourceId)).for("no key update");
+  if (!source?.financialAccountId || source.voidedAt || source.isSample) return null;
+  const [account] = await tx.select().from(financialAccounts).where(eq(financialAccounts.id, source.financialAccountId));
+  const userId = account.shareWithUserId;
+  if (!userId) return null;
+  const existing = await findCopy(tx, sourceId);
+  if (existing) return existing.id;
+
+  const parentCopy = source.parentTransactionId ? await findCopy(tx, source.parentTransactionId) : null;
+  // Other review reasons are about the owner's records (pairing, duplicates), not this login's.
+  const uncategorized = source.needsReview && (source.reviewReason?.split("; ").includes("uncategorized") ?? false);
+  const [copy] = await tx
+    .insert(transactions)
+    .values({
+      ...source,
+      id: undefined,
+      userId,
+      financialAccountId: await matchAccountFor(tx, userId, account),
+      categoryId: await matchCategoryFor(tx, userId, source.categoryId),
+      parentTransactionId: parentCopy?.userId === userId ? parentCopy.id : null,
+      transferGroupId: null,
+      deduplicationKey: `copy:${source.id}`,
+      copiedFromId: source.id,
+      needsReview: uncategorized,
+      reviewReason: uncategorized ? "uncategorized" : null,
+      updatedAt: new Date(),
+    })
+    .returning({ id: transactions.id });
+  await recordAudit(tx, { userId, entityType: "transaction", entityId: copy.id, action: "copy" });
+  if (source.transactionType === "reversal" && source.parentTransactionId) {
+    await updateCopy(tx, source.parentTransactionId, { transactionStatus: "reversed" });
+  }
+  return copy.id;
+}
+
+// Shares the owner's account with a login they review: past transactions are copied now, and
+// createTransaction() copies new ones. `past` counts those that had no copy yet.
+export async function shareAccount(
+  db: Database,
+  input: { ownerEmail: string; withEmail: string; digits: string; dryRun: boolean },
+): Promise<{ account: string; past: number; copied: number }> {
+  return db.transaction(async (tx) => {
+    const byEmail = async (email: string) => {
+      const [user] = await tx.select().from(users).where(eq(users.email, email.trim().toLowerCase()));
+      if (!user) throw new Error(`No user with the email ${email}.`);
+      return user;
+    };
+    const owner = await byEmail(input.ownerEmail);
+    const target = await byEmail(input.withEmail);
+    if (target.reviewerId !== owner.id) throw new Error("An account can only be shared with a login its owner reviews.");
+
+    // FOR UPDATE, because a new transaction's foreign key holds a key-share lock on its account:
+    // this waits for any being recorded, and later ones wait and then see the account is shared.
+    const [account, second] = await tx
+      .select()
+      .from(financialAccounts)
+      .where(and(eq(financialAccounts.userId, owner.id), eq(financialAccounts.maskedIdentifier, input.digits.trim())))
+      .for("update");
+    if (!account) throw new Error("No account has those last digits.");
+    if (second) throw new Error("More than one account has those last digits.");
+    if (account.shareWithUserId && account.shareWithUserId !== target.id) throw new Error("That account is already shared with another login.");
+
+    const copies = alias(transactions, "copies");
+    const past = await tx
+      .select({ id: transactions.id })
+      .from(transactions)
+      .where(
+        and(
+          eq(transactions.financialAccountId, account.id),
+          isNull(transactions.voidedAt),
+          eq(transactions.isSample, false),
+          notExists(tx.select({ id: copies.id }).from(copies).where(eq(copies.copiedFromId, transactions.id))),
+        ),
+      )
+      // Originals first, so refunds and reversals find their parent's copy.
+      .orderBy(sql`${transactions.parentTransactionId} is not null`, asc(transactions.createdAt));
+    if (input.dryRun) return { account: account.accountName, past: past.length, copied: 0 };
+
+    await tx.update(financialAccounts).set({ shareWithUserId: target.id, updatedAt: new Date() }).where(eq(financialAccounts.id, account.id));
+    // Now, so that two new payments arriving together don't each create it.
+    await matchAccountFor(tx, target.id, account);
+    let copied = 0;
+    for (const { id } of past) if (await copyToSharedLogin(tx, id)) copied++;
+    await recordAudit(tx, { userId: owner.id, entityType: "account", entityId: account.id, action: "share", metadata: { withUserId: target.id, copied } });
+    return { account: account.accountName, past: past.length, copied };
+  });
+}

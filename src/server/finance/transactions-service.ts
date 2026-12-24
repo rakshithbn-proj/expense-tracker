@@ -18,6 +18,7 @@ import { recordAudit } from "@/server/audit";
 import type { Database } from "@/server/db/client";
 import { auditEvents, financialAccounts, transactions } from "@/server/db/schema";
 import { DomainError, NotFoundError } from "@/server/errors";
+import { copyToSharedLogin, updateCopy } from "@/server/sharing/service";
 import { summarize, type LedgerTransaction, type ParentInfo, type PeriodSummary } from "./accounting";
 import { assertCategoryOwned, getSystemCategoryId } from "./categories-service";
 import type { Executor } from "./db-types";
@@ -248,6 +249,7 @@ export async function createTransaction(
     } else if (row.transactionType === "internal_transfer" || row.transactionType === "card_settlement") {
       result = await autoPairTransfer(tx, userId, row);
     }
+    await copyToSharedLogin(tx, result.id);
     return { transaction: toDto(result), created: true };
   });
 }
@@ -261,9 +263,10 @@ async function autoLinkUndo(tx: Executor, userId: string, row: Row): Promise<Row
   }
   const best = pickConfident(scoreRefundCandidates(toMatchable(row), candidates));
   if (best) {
-    return row.transactionType === "refund"
-      ? linkRefundIn(tx, userId, row.id, best.id, "auto")
-      : linkReversalIn(tx, userId, row.id, best.id, "auto");
+    if (row.transactionType === "refund") return linkRefundIn(tx, userId, row.id, best.id, "auto");
+    const linked = await linkReversalIn(tx, userId, row.id, best.id, "auto");
+    await updateCopy(tx, best.id, { transactionStatus: "reversed" });
+    return linked;
   }
   return markReview(tx, row, `${row.transactionType} not linked to its original transaction`);
 }
@@ -290,7 +293,8 @@ async function autoPairTransfer(tx: Executor, userId: string, row: Row): Promise
   const accounts = await accountTypes(tx, userId);
   const match = findTransferCounterpart(toMatchable(row), candidates.map(toMatchable), accounts);
   if (!match) return markReview(tx, row, "transfer side not matched");
-  await linkTransferIn(tx, userId, row.id, match.counterpartId, "auto");
+  const { kind } = await linkTransferIn(tx, userId, row.id, match.counterpartId, "auto");
+  await updateCopy(tx, match.counterpartId, { transactionType: kind });
   return (await getRow(tx, userId, row.id))!;
 }
 
@@ -780,7 +784,7 @@ async function linkTransferIn(tx: Executor, userId: string, aId: string, bId: st
 
   const types = await accountTypes(tx, userId);
   const credit = a.direction === "credit" ? a : b;
-  const kind = types.get(credit.financialAccountId!) === "credit_card" ? "card_settlement" : "internal_transfer";
+  const kind = types.get(credit.financialAccountId!) === "credit_card" ? ("card_settlement" as const) : ("internal_transfer" as const);
   const groupId = randomUUID();
 
   for (const r of [a, b]) {
