@@ -23,6 +23,11 @@ const ICICI_ACC_INFO_DEBIT =
 const ICICI_SAVINGS_UPI_DEBIT =
   /^ICICI Bank Savings Account XX(\d{2,6}) is debited for (?:Rs\.?|INR)\s?([\d,]+(?:\.\d{1,2})?) on (\d{1,2}-[A-Za-z]{3}-\d{2,4}) at (\d{1,2}:\d{2}:\d{2}) for payment to (.+?) from UPI App\.(?: ?UPI Ref\. No\.: ?([\d•]+))?/i;
 
+// "Rs 199.00 successfully debited from ICICI Bank XX123 on 20-Dec-26 towards APPLE MEDIA SER via UPI
+// AutoPay mandate . RRN: 630012345678". The notice sent beforehand ("will be debited") isn't a payment.
+const ICICI_AUTOPAY_DEBIT =
+  /^(?:Rs\.?|INR) ?([\d,]+(?:\.\d{1,2})?) successfully debited from ICICI Bank XX(\d{2,6}) on (\d{1,2}-[A-Za-z]{3}-\d{2,4}) towards (.+?) via UPI AutoPay mandate ?\.?(?: ?RRN: ?([\d•]+))?/i;
+
 const channelMethod = (info: string) =>
   /\b(?:NEFT|IMPS|RTGS)\b|\*(?:NEFT|IMPS|RTGS)\*/i.test(info) ? ("net_banking" as const) : /\bUPI\b/i.test(info) ? ("upi" as const) : ("unknown" as const);
 
@@ -57,6 +62,7 @@ export function parseSms(text: string, receivedAt: Date): ParseResult | null {
   return (
     parseIciciAcctUpiDebit(flat, receivedAt) ??
     parseIciciSavingsUpiDebit(flat, receivedAt) ??
+    parseIciciAutopayDebit(flat, receivedAt) ??
     parseIciciAccInfoDebit(flat, receivedAt) ??
     parseSbiAcctTransferDebit(flat, receivedAt) ??
     parseBob(flat, receivedAt)
@@ -199,6 +205,33 @@ function parseIciciSavingsUpiDebit(flat: string, receivedAt: Date): ParseResult 
     paymentMethod: "upi",
     // A masked excerpt (replayed on Retry) has lost the reference digits.
     referenceId: m[6] && /^\d{6,}$/.test(m[6]) ? m[6] : null,
+    uncertain: dateUncertainty(date, receivedAt),
+  };
+  return { kind: "transaction", alert };
+}
+
+function parseIciciAutopayDebit(flat: string, receivedAt: Date): ParseResult | null {
+  const m = ICICI_AUTOPAY_DEBIT.exec(flat);
+  if (!m) return null;
+  const date = parseMonthName(m[3]);
+  if (!date) return { kind: "unrecognized", reason: `icici sms: unreadable date "${m[3]}"` };
+  const alert: ParsedAlert = {
+    parserId: "icici.sms_autopay_debit",
+    ...icici,
+    accountType: "bank_account",
+    accountLast: m[2],
+    amountPaise: amount(m[1]),
+    currency: "INR",
+    direction: "debit",
+    transactionType: "purchase",
+    status: "posted",
+    merchant: cleanMerchant(m[4]),
+    description: m[0].trim(),
+    transactionDate: date,
+    sourceTimestamp: null,
+    paymentMethod: "upi",
+    // A masked excerpt (replayed on Retry) has lost the reference digits.
+    referenceId: m[5] && /^\d{6,}$/.test(m[5]) ? m[5] : null,
     uncertain: dateUncertainty(date, receivedAt),
   };
   return { kind: "transaction", alert };

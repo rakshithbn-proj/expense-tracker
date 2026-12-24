@@ -83,6 +83,41 @@ describe("bank SMS parsers", () => {
     }
   });
 
+  // ICICI UPI AutoPay debit (amount, digits and reference invented).
+  const iciciAutopay =
+    "Rs 199.00 successfully debited from ICICI Bank XX123 on 20-Dec-26 towards APPLE MEDIA SER via UPI AutoPay mandate . RRN: 630099990003";
+  const autopayReceived = new Date("2026-12-20T05:48:00Z");
+
+  it("reads an ICICI UPI AutoPay debit, from the SMS and from its masked excerpt", () => {
+    for (const [text, referenceId] of [[iciciAutopay, "630099990003"], [maskExcerpt(iciciAutopay), null]] as const) {
+      const r = parseSms(text, autopayReceived);
+      expect(r?.kind === "transaction" && r.alert).toMatchObject({
+        parserId: "icici.sms_autopay_debit",
+        institutionKey: "icici",
+        accountType: "bank_account",
+        accountLast: "123",
+        amountPaise: 199_00,
+        direction: "debit",
+        transactionType: "purchase",
+        merchant: "APPLE MEDIA SER",
+        transactionDate: "2026-12-20",
+        paymentMethod: "upi",
+        referenceId,
+        uncertain: [],
+      });
+    }
+  });
+
+  it("keeps an AutoPay SMS for review if it failed, is only due, or has an impossible date", () => {
+    expect(parseSms(iciciAutopay.replace("20-Dec-26", "31-Feb-26"), autopayReceived)?.kind).toBe("unrecognized");
+    const due =
+      "Payment of INR 99.00 towards Merchant Youtube to be debited from ICICI Bank Credit Card 1234, as per Standing Instruction AbCdEf1234, is due by 23/12/2026.";
+    for (const text of [`Failed: ${iciciAutopay}`, iciciAutopay.replace("successfully debited", "could not be debited"), due]) {
+      expect(parseSms(text, autopayReceived), text).toBeNull();
+      expect(looksLikeTransaction(text, "JD-ICICIT-S"), text).toBe(true);
+    }
+  });
+
   it("keeps an ICICI savings-account SMS for review if its date is impossible or its wording changed", () => {
     expect(parseSms(iciciSavings.replace("24-Dec-26", "31-Feb-26"), savingsReceived)?.kind).toBe("unrecognized");
     for (const text of [`Failed: ${iciciSavings}`, iciciSavings.replace("is debited", "will be debited"), iciciSavings.replace("is debited", "is credited")]) {
