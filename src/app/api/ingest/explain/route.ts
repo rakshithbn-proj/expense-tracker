@@ -1,7 +1,7 @@
 import { z, ZodError } from "zod";
 import { db } from "@/server/db/client";
 import { DomainError, NotFoundError } from "@/server/errors";
-import { explainTransaction, listToExplain, takeDuePrompt } from "@/server/explain/service";
+import { explainAsReviewer, takeDuePrompt } from "@/server/explain/service";
 import { authenticateDeviceKey } from "@/server/ingestion/shortcut/keys";
 import { logger } from "@/server/logger";
 
@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 
 // The iPhone "Explain payments" Shortcut. Device-key authenticated (no cookies). The key can
 // read only the payments waiting to be explained and the category names, and can only answer
-// those payments.
+// those payments: the key owner's, and those of a login they review.
 //
 //   GET  /api/ingest/explain            -> { count, title, items: [{ id, label, categories }] }
 //                                          (count 0 when nothing is due; ?manual=1 asks now)
@@ -64,11 +64,9 @@ export async function POST(request: Request) {
   if (raw.length > 5_000) return reply("Request too large", 413);
   try {
     const body = answerSchema.parse(JSON.parse(raw));
-    // The key may only answer payments that are actually waiting for an answer.
-    const waiting = await listToExplain(db(), device.userId);
-    if (!waiting.some((w) => w.id === body.id)) return reply("That payment isn't waiting to be explained", 404);
     const remember = body.remember === true || body.remember === "true" || body.remember === "yes";
-    const t = await explainTransaction(db(), device.userId, body.id, { categoryName: body.category, reason: body.reason ?? null, remember });
+    // The key may only answer payments that are actually waiting for an answer.
+    const t = await explainAsReviewer(db(), device.userId, body.id, { categoryName: body.category, reason: body.reason ?? null, remember });
     return reply(`Saved: ${body.category}${t.reason ? ` · ${t.reason}` : ""}`);
   } catch (err) {
     if (err instanceof SyntaxError) return reply("The request body must be JSON", 400);

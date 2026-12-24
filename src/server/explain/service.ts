@@ -6,11 +6,13 @@ import { formatDate, formatInr } from "@/lib/format";
 import { decimalToPaise } from "@/lib/money";
 import { recordAudit } from "@/server/audit";
 import type { Database } from "@/server/db/client";
-import { categories, explainSettings, transactions } from "@/server/db/schema";
+import { categories, explainSettings, transactions, users } from "@/server/db/schema";
 import { DomainError, NotFoundError } from "@/server/errors";
 import type { Executor } from "@/server/finance/db-types";
+import { normalizeMerchant } from "@/server/finance/merchant";
 import { lookups } from "@/server/finance/reports-service";
-import { correctTransaction } from "@/server/finance/transactions-service";
+import { correctTransaction, type TransactionDto } from "@/server/finance/transactions-service";
+import { matchCategoryFor } from "@/server/sharing/service";
 
 // "Explain" prompts: the user's iPhone asks them why each new payment was made and how to
 // categorise it. The app keeps the schedule; the phone only asks "is anything due?" whenever
@@ -48,15 +50,16 @@ export function lastSlotAtOrBefore(now: Date, slots: number[]): Date {
 }
 
 // Payments worth asking about: real spending debits not yet explained. Card bills, own-account
-// transfers, income and the like aren't spending, so they're never asked about.
-function askable(userId: string, askFrom: Date) {
+// transfers, income and the like aren't spending, so they're never asked about. A reviewed
+// login's cash withdrawals are, though they don't count as spending either.
+function askable(userId: string, askFrom: Date, isReviewed: boolean) {
   return and(
     eq(transactions.userId, userId),
     isNull(transactions.voidedAt),
     isNull(transactions.explainedAt),
     eq(transactions.isSample, false),
     eq(transactions.direction, "debit"),
-    inArray(transactions.transactionType, ["purchase", "fee"]),
+    inArray(transactions.transactionType, isReviewed ? ["purchase", "fee", "cash_withdrawal"] : ["purchase", "fee"]),
     notInArray(transactions.transactionStatus, ["failed", "reversed"]),
     gte(transactions.createdAt, askFrom),
   );
@@ -90,6 +93,8 @@ export async function updateExplainSettings(
 
 export type ExplainItem = {
   id: string;
+  userId: string;
+  capturedAt: Date;
   amountPaise: number;
   merchant: string;
   account: string | null;
@@ -122,14 +127,21 @@ function describe(item: Omit<ExplainItem, "label">, now: Date): string {
   return [formatInr(item.amountPaise), item.merchant, method, item.account, `${dayLabel} ${timeFmt.format(item.when)}`].filter(Boolean).join(" · ");
 }
 
-// Every payment waiting for an answer, oldest first.
-export async function listToExplain(db: Executor, userId: string, now = new Date(), limit = 200): Promise<ExplainItem[]> {
+// Every payment waiting for an answer in one login, oldest first.
+export async function listToExplain(
+  db: Executor,
+  userId: string,
+  now = new Date(),
+  limit = 200,
+  options: { skipCopies?: boolean } = {},
+): Promise<ExplainItem[]> {
   const settings = await getExplainSettings(db, userId, now);
+  const [user] = await db.select({ reviewerId: users.reviewerId }).from(users).where(eq(users.id, userId));
   const [rows, names] = await Promise.all([
     db
       .select()
       .from(transactions)
-      .where(askable(userId, settings.askFrom))
+      .where(and(askable(userId, settings.askFrom, !!user?.reviewerId), options.skipCopies ? isNull(transactions.copiedFromId) : undefined))
       .orderBy(asc(transactions.createdAt))
       .limit(limit),
     lookups(db, userId),
@@ -137,6 +149,8 @@ export async function listToExplain(db: Executor, userId: string, now = new Date
   return rows.map((r) => {
     const base = {
       id: r.id,
+      userId: r.userId,
+      capturedAt: r.createdAt,
       amountPaise: decimalToPaise(r.amount),
       merchant: r.merchantName ?? r.originalDescription?.slice(0, 60) ?? "Unknown payee",
       account: r.financialAccountId ? (names.accountName.get(r.financialAccountId) ?? null) : null,
@@ -150,6 +164,18 @@ export async function listToExplain(db: Executor, userId: string, now = new Date
   });
 }
 
+// What the Shortcut asks: the reviewer's own payments and those of the logins they review, oldest
+// first. A reviewed login's copies are left out: answering the original answers them too.
+export async function listForReviewer(db: Executor, reviewerId: string, now = new Date(), limit = 200): Promise<ExplainItem[]> {
+  const items = await listToExplain(db, reviewerId, now, limit);
+  const reviewed = await db.select({ id: users.id, displayName: users.displayName }).from(users).where(eq(users.reviewerId, reviewerId));
+  for (const user of reviewed) {
+    const theirs = await listToExplain(db, user.id, now, limit, { skipCopies: true });
+    items.push(...theirs.map((i) => ({ ...i, label: [user.displayName, i.label].filter(Boolean).join(" · ") })));
+  }
+  return items.sort((a, b) => a.capturedAt.getTime() - b.capturedAt.getTime()).slice(0, limit);
+}
+
 export type DuePrompt = { title: string; items: (ExplainItem & { categories: string[] })[] };
 
 // What the phone should ask right now, if anything. A batch is due once a slot time has
@@ -159,13 +185,12 @@ export type DuePrompt = { title: string; items: (ExplainItem & { categories: str
 export async function takeDuePrompt(db: Database, userId: string, now = new Date(), options: { manual?: boolean } = {}): Promise<DuePrompt | null> {
   const settings = await getExplainSettings(db, userId, now);
   if (!settings.enabled && !options.manual) return null;
-  const waiting = await listToExplain(db, userId, now, MAX_ITEMS_PER_PROMPT);
+  const waiting = await listForReviewer(db, userId, now, MAX_ITEMS_PER_PROMPT);
   if (waiting.length === 0) return null;
 
   if (!options.manual) {
     const slot = lastSlotAtOrBefore(now, parseSlotTimes(settings.slotTimes));
-    const oldestCaptured = (await db.select({ at: transactions.createdAt }).from(transactions).where(eq(transactions.id, waiting[0].id)))[0].at;
-    if (oldestCaptured > slot) return null;
+    if (waiting[0].capturedAt > slot) return null;
     // Atomic: when several automations fire at once, only one of them gets the batch.
     const leased = await db
       .update(explainSettings)
@@ -176,48 +201,88 @@ export async function takeDuePrompt(db: Database, userId: string, now = new Date
   }
 
   const active = await db
-    .select({ name: categories.name, systemKey: categories.systemKey })
+    .select({ userId: categories.userId, name: categories.name, systemKey: categories.systemKey })
     .from(categories)
-    .where(and(eq(categories.userId, userId), eq(categories.isActive, true)))
+    .where(and(inArray(categories.userId, waiting.map((w) => w.userId)), eq(categories.isActive, true)))
     .orderBy(asc(categories.name));
   // "Other / Uncategorized" last; the payment's current category (e.g. from a rule) first.
-  const names = [...active.filter((c) => c.systemKey !== "uncategorized"), ...active.filter((c) => c.systemKey === "uncategorized")].map((c) => c.name);
+  const ordered = [...active.filter((c) => c.systemKey !== "uncategorized"), ...active.filter((c) => c.systemKey === "uncategorized")];
   return {
     title: `${waiting.length} payment${waiting.length === 1 ? "" : "s"} to explain`,
-    items: waiting.map((w) => ({ ...w, categories: w.categoryName ? [w.categoryName, ...names.filter((n) => n !== w.categoryName)] : names })),
+    items: waiting.map((w) => {
+      const names = ordered.filter((c) => c.userId === w.userId).map((c) => c.name);
+      return { ...w, categories: w.categoryName ? [w.categoryName, ...names.filter((n) => n !== w.categoryName)] : names };
+    }),
   };
 }
 
+type Answer = { categoryId?: string; categoryName?: string; reason?: string | null; remember?: boolean };
+
 // Saves the user's answer: category (by id from the app, or by name from the Shortcut) and an
 // optional reason. Uses the normal audited correction path; "remember" creates a merchant rule.
+// A linked copy in another login gets the same answer, unless it's been answered there.
 export async function explainTransaction(
   db: Database,
   userId: string,
   id: string,
-  answer: { categoryId?: string; categoryName?: string; reason?: string | null; remember?: boolean },
-) {
-  const [row] = await db.select().from(transactions).where(and(eq(transactions.id, id), eq(transactions.userId, userId)));
-  if (!row || row.voidedAt) throw new NotFoundError("Payment");
+  answer: Answer,
+  options: { onlyUnanswered?: boolean } = {},
+): Promise<TransactionDto> {
+  return db.transaction(async (tx) => {
+    // The original is locked before its copy, the same order as everything else that changes both.
+    const [row] = await tx
+      .select()
+      .from(transactions)
+      .where(
+        and(
+          eq(transactions.id, id),
+          eq(transactions.userId, userId),
+          isNull(transactions.voidedAt),
+          options.onlyUnanswered ? isNull(transactions.explainedAt) : undefined,
+        ),
+      )
+      .for("no key update");
+    if (!row) throw new NotFoundError("Payment");
 
-  let categoryId = answer.categoryId;
-  if (!categoryId && answer.categoryName) {
-    const [cat] = await db
-      .select({ id: categories.id })
-      .from(categories)
-      .where(and(eq(categories.userId, userId), sql`lower(${categories.name}) = lower(${answer.categoryName.trim()})`));
-    if (!cat) throw new DomainError("unknown_category", `There's no category called "${answer.categoryName}".`);
-    categoryId = cat.id;
-  }
-  if (!categoryId) throw new DomainError("category_required", "Choose a category.");
+    let categoryId = answer.categoryId;
+    if (!categoryId && answer.categoryName) {
+      const [cat] = await tx
+        .select({ id: categories.id })
+        .from(categories)
+        .where(and(eq(categories.userId, userId), sql`lower(${categories.name}) = lower(${answer.categoryName.trim()})`));
+      if (!cat) throw new DomainError("unknown_category", `There's no category called "${answer.categoryName}".`);
+      categoryId = cat.id;
+    }
+    if (!categoryId) throw new DomainError("category_required", "Choose a category.");
 
-  const reason = answer.reason?.trim() || null;
-  const result = await correctTransaction(db, userId, id, {
+    const saved = await saveAnswer(tx, row, categoryId, answer);
+    const [copy] = await tx
+      .select()
+      .from(transactions)
+      .where(and(eq(transactions.copiedFromId, id), isNull(transactions.voidedAt), isNull(transactions.explainedAt)))
+      .for("no key update");
+    if (copy) await saveAnswer(tx, copy, (await matchCategoryFor(tx, copy.userId, categoryId))!, answer);
+    return saved;
+  });
+}
+
+async function saveAnswer(tx: Executor, row: typeof transactions.$inferSelect, categoryId: string, answer: Answer) {
+  const result = await correctTransaction(tx, row.userId, row.id, {
     categoryId,
-    reason,
+    reason: answer.reason?.trim() || null,
     markExplained: true,
     // Being uncategorised was the only thing to review, and it's now answered.
     markReviewed: row.reviewReason === "uncategorized" ? true : undefined,
-    createRule: answer.remember && !!row.merchantNormalized ? true : undefined,
+    // A rule needs at least 2 characters to match on; without them the answer is still saved.
+    createRule: answer.remember && (normalizeMerchant(row.merchantNormalized)?.length ?? 0) >= 2 ? true : undefined,
   });
   return result.transaction;
+}
+
+// An answer from the Shortcut: only for payments it's asked about, and never over an answer that
+// was saved in the app meanwhile.
+export async function explainAsReviewer(db: Database, reviewerId: string, id: string, answer: Answer): Promise<TransactionDto> {
+  const item = (await listForReviewer(db, reviewerId)).find((i) => i.id === id);
+  if (!item) throw new NotFoundError("Payment");
+  return explainTransaction(db, item.userId, id, answer, { onlyUnanswered: true });
 }

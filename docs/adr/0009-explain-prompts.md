@@ -32,6 +32,10 @@ minutes after a skip. It's the review step, done on the phone.
   Shortcut, matched case-insensitively; no new categories), optional reason (`transactions.reason`),
   `explained_at`, optional merchant rule. If "uncategorized" was the only review reason, the
   transaction is marked reviewed.
+- **Reviewed logins:** the Shortcut also gets the waiting payments of logins its owner reviews
+  (`users.reviewer_id`), cash withdrawals included, on the owner's schedule, labelled with that
+  person's name. A payment on a shared account is asked once and the answer is saved in both
+  logins, unless the other login has already answered it. Nothing flows the other way.
 - **Device key scope widened, minimally:** besides submitting, a key can read only the
   payments waiting to be explained (amount, payee, account label, time) plus category names,
   and answer only those. Endpoint `GET/POST /api/ingest/explain`.

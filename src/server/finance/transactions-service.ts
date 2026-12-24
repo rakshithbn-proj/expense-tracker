@@ -524,7 +524,7 @@ export const correctionSchema = z
   .strict();
 export type CorrectionInput = z.input<typeof correctionSchema>;
 
-export async function correctTransaction(db: Database, userId: string, id: string, rawPatch: CorrectionInput) {
+export async function correctTransaction(db: Executor, userId: string, id: string, rawPatch: CorrectionInput) {
   const patch = correctionSchema.parse(rawPatch);
   return db.transaction(async (tx) => {
     const before = await requireRow(tx, userId, id);
