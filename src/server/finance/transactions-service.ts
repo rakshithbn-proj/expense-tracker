@@ -154,7 +154,7 @@ const SPENDING_TYPES: TransactionType[] = ["purchase", "fee"];
 // (from Milestone 4) every automatic capture source. Re-submitting the same deduplication
 // key returns the existing transaction instead of creating a second one.
 export async function createTransaction(
-  db: Database,
+  db: Executor,
   userId: string,
   rawInput: CreateTransactionInput,
   origin: { captureMethod: CaptureMethod; isSample?: boolean; reviewReasons?: string[] },

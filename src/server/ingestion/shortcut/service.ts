@@ -103,6 +103,10 @@ async function quickAddAccount(db: Database, userId: string, card: string): Prom
 
 export async function submitFromDevice(db: Database, device: AuthenticatedDevice, raw: unknown, now = new Date()): Promise<SubmitResult> {
   const submission = submissionSchema.parse(raw);
+  // Checked before any lookup: a send-only key mustn't learn which cards the app knows.
+  if (submission.kind === "quick_add" && submission.card && device.scope !== "full") {
+    throw new DomainError("card_not_allowed", "This key can't choose a card. Send it without one; nothing was saved.");
+  }
   const accountId = submission.kind === "quick_add" && submission.card ? await quickAddAccount(db, device.userId, submission.card) : null;
   const sourceMessageId = submissionKey(submission, now);
   const payload = submission.kind === "quick_add" ? { kind: "quick_add" } : { kind: submission.kind, sender: submission.kind === "sms" ? submission.sender : undefined, text: submission.text };

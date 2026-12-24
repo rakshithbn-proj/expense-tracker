@@ -133,6 +133,22 @@ describe("Quick Add", () => {
     expect((await submitFromDevice(testDb(), await device(), body, now)).status).toBe("captured");
   });
 
+  it("refuses a card from a send-only key, the same way whether or not the app knows it", async () => {
+    await testDb().insert(financialAccounts).values({ userId, institutionName: "HDFC Bank", accountName: "Credit Card", accountType: "credit_card", maskedIdentifier: "1234" });
+    const sendOnly = (await authenticateDeviceKey(testDb(), `Bearer ${(await createDeviceKey(testDb(), userId, "Android", "submit")).key}`, now))!;
+    const refusal = (card: string) =>
+      submitFromDevice(testDb(), sendOnly, { kind: "quick_add", amount: 50, card }, now).then(
+        () => "accepted",
+        (err) => (err instanceof DomainError ? { code: err.code, message: err.message } : err),
+      );
+    const known = await refusal("1234");
+    expect(known).toMatchObject({ code: "card_not_allowed" });
+    expect(await refusal("9999")).toEqual(known);
+    expect(await refusal("Cash")).toEqual(known);
+    expect(await sources()).toHaveLength(0);
+    expect((await submitFromDevice(testDb(), sendOnly, { kind: "quick_add", amount: 50 }, now)).status).toBe("captured");
+  });
+
   it("leaves the account unknown when no card is sent", async () => {
     await submitFromDevice(testDb(), await device(), { kind: "quick_add", amount: 20, card: "" }, now);
     expect((await txs())[0].financialAccountId).toBeNull();
@@ -185,6 +201,7 @@ describe("SMS and shared receipts", () => {
     const caps = await captureCapabilities(testDb(), userId);
     expect(caps.find((c) => c.id === "iphone.sms")).toMatchObject({ tested: "Real bank SMS captured from your iPhone" });
     expect(caps.find((c) => c.id === "iphone.sms")!.lastSuccessAt).not.toBeNull();
+    expect(caps.find((c) => c.id === "android.sms")!.lastSuccessAt).toBeNull();
     const gmailIcici = caps.find((c) => c.id === "gmail.icici")!;
     expect(gmailIcici.lastSuccessAt).toBeNull();
     expect(gmailIcici.status).not.toBe("Tested successfully");
@@ -238,6 +255,14 @@ describe("Bank of Baroda SMS", () => {
     expect(second.transactionId).toBe(first.transactionId);
     expect(await txs()).toHaveLength(1);
     expect((await sources()).map((s) => s.matchStatus).sort()).toEqual(["created", "matched_existing"]);
+  });
+
+  it("records one payment and one account when two copies arrive at the same moment", async () => {
+    const phone = await device();
+    const results = await Promise.all(["JK-BOBSMS-S", "AD-BOBSMS-S"].map((sender) => submitFromDevice(testDb(), phone, { kind: "sms", text: upi(), sender }, now)));
+    expect(results.map((r) => r.status)).toEqual(["captured", "captured"]);
+    expect(await txs()).toHaveLength(1);
+    expect(await testDb().select().from(financialAccounts).where(eq(financialAccounts.userId, userId))).toHaveLength(1);
   });
 
   // Masked text has no reference, so the bank's exact time identifies the payment.

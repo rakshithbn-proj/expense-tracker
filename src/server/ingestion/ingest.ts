@@ -22,7 +22,7 @@ const normalizeInstitution = (s: string) => s.toLowerCase().replace(/[^a-z]/g, "
 // Finds the user's account that the alert refers to, or creates it from what the alert states
 // (institution, card or account type, last digits). Never guesses between several candidates.
 export async function resolveAccount(
-  db: Database,
+  db: Executor,
   userId: string,
   e: Pick<CapturedEvent, "institutionKey" | "institutionName" | "accountType" | "accountLast">,
 ): Promise<{ id: string; created: boolean } | null> {
@@ -64,12 +64,18 @@ export async function ownNamesFor(db: Executor, userId: string): Promise<string[
 // stop a second alert for the same payment from matching.
 const reportedAmount = sql<string>`coalesce(${transactions.originalAmount}, ${transactions.amount})`;
 
-export async function ingestEvent(
-  db: Database,
-  userId: string,
-  e: CapturedEvent,
-  opts: { captureMethod: CaptureMethod; deduplicationKey: string },
-): Promise<IngestResult> {
+type IngestOptions = { captureMethod: CaptureMethod; deduplicationKey: string };
+
+// One event at a time per login, so copies arriving together can't both miss each other and record
+// the payment, or a new account, twice. Taken before any other lock, so it can't deadlock.
+export async function ingestEvent(db: Database, userId: string, e: CapturedEvent, opts: IngestOptions): Promise<IngestResult> {
+  return db.transaction(async (tx) => {
+    await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for("no key update");
+    return ingestLocked(tx, userId, e, opts);
+  });
+}
+
+async function ingestLocked(db: Executor, userId: string, e: CapturedEvent, opts: IngestOptions): Promise<IngestResult> {
   e = asOwnTransfer(e, await ownNamesFor(db, userId));
   const account = await resolveAccount(db, userId, e);
 

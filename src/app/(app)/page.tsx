@@ -275,7 +275,7 @@ export default async function OverviewPage({ searchParams }: PageProps<"/">) {
       <Card title="Capture sources" action={<TextLink href="/automation">Details</TextLink>}>
         <p className="text-sm" data-testid="capture-summary">
           {working.length === 0
-            ? "No automatic source has captured a real transaction yet. Connect Gmail or set up the iPhone SMS Shortcut in Automation."
+            ? "No automatic source has captured a real transaction yet. Connect Gmail or set up bank SMS forwarding in Automation."
             : `Capturing automatically: ${working.map((c) => c.name).join(", ")}.`}
         </p>
         {failing.length > 0 && (
