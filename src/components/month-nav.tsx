@@ -1,22 +1,25 @@
 import Link from "next/link";
-import { addMonths } from "@/lib/dates";
+import { addDays, addMonths, monthRange } from "@/lib/dates";
 import { Icon } from "./icon";
-import { formatMonth } from "@/lib/format";
+import { formatDayShort, formatMonth } from "@/lib/format";
 
 // `keep` holds other query parameters to carry across months (e.g. the overview's "why").
 export function MonthNav({ month, currentMonth, basePath, startDay, keep = {} }: { month: string; currentMonth: string; startDay: number; basePath: string; keep?: Record<string, string> }) {
   const prev = addMonths(month, -1);
   const next = addMonths(month, 1);
-  const link = "inline-flex h-10 w-10 items-center justify-center rounded-[10px] border border-border bg-surface text-muted transition-colors";
+  const link = "inline-flex h-10 w-10 items-center justify-center rounded-[10px] text-muted transition-colors";
+  // Within the last year "12 Dec – 11 Jan" is clear without the years, and it fits beside the title on a phone.
+  const { start, end } = monthRange(month, startDay);
+  const label = startDay === 1 || month <= addMonths(currentMonth, -12) ? formatMonth(month, startDay) : `${formatDayShort(start)} – ${formatDayShort(addDays(end, -1))}`;
   const href = (m: string) => `${basePath}?${new URLSearchParams({ month: m, ...keep })}`;
   return (
-    <nav aria-label="Month" className="flex items-center gap-2">
-      <Link href={href(prev)} className={link} aria-label={`Previous month, ${formatMonth(prev, startDay)}`}>
+    <nav aria-label="Month" className="-mr-2.5 flex items-center">
+      <Link href={href(prev)} className={`${link} hover:bg-raised hover:text-foreground`} aria-label={`Previous month, ${formatMonth(prev, startDay)}`}>
         <Icon name="left" />
       </Link>
-      <span className="min-w-36 text-center text-sm">{formatMonth(month, startDay)}</span>
+      <span className="text-center text-sm tabular-nums">{label}</span>
       {next <= currentMonth ? (
-        <Link href={href(next)} className={link} aria-label={`Next month, ${formatMonth(next, startDay)}`}>
+        <Link href={href(next)} className={`${link} hover:bg-raised hover:text-foreground`} aria-label={`Next month, ${formatMonth(next, startDay)}`}>
           <Icon name="right" />
         </Link>
       ) : (

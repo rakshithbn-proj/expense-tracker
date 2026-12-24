@@ -17,7 +17,7 @@ test("the month start day is set in Settings and used on the overview", async ({
     await save(25);
     await page.screenshot({ path: testInfo.outputPath("settings.png") });
     await page.goto("/");
-    await expect(page.getByRole("navigation", { name: "Month" })).toContainText(formatMonth(monthOf(today, 25), 25));
+    await expect(page.getByRole("navigation", { name: "Month" })).toContainText(/25 \w+ – 24 \w+/);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
     await page.screenshot({ path: testInfo.outputPath("overview.png"), fullPage: true });
     for (const r of ["monthly", "budgets", "insights"]) {
