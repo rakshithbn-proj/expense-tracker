@@ -14,7 +14,7 @@ OTP messages are ignored completely.
 ## Before you start
 
 ### 1. Create a key
-In the app: **Settings → iPhone Shortcut keys → Create key** (name it e.g. "My iPhone"). Copy
+In the app: **Settings → Phone keys → Create key** (name it e.g. "My iPhone"). Copy
 the **Key** and the **Endpoint**. The key is shown once.
 
 - The key only lets a Shortcut **send** transactions; it can't read anything.

@@ -14,12 +14,16 @@ export const dynamic = "force-dynamic";
 //   GET  /api/ingest/explain            -> { count, title, items: [{ id, label, categories }] }
 //                                          (count 0 when nothing is due; ?manual=1 asks now)
 //   POST /api/ingest/explain            <- { id, category, reason?, remember? }
+//
+// Send-only keys (the Android SMS forwarder) get 403 on both.
 
 const noStore = { "Cache-Control": "no-store" };
+const SEND_ONLY = "This key can only send messages";
 
 export async function GET(request: Request) {
   const device = await authenticateDeviceKey(db(), request.headers.get("authorization"));
   if (!device) return Response.json({ error: "Unauthorized" }, { status: 401, headers: noStore });
+  if (device.scope !== "full") return Response.json({ error: SEND_ONLY }, { status: 403, headers: noStore });
   const manual = new URL(request.url).searchParams.get("manual") === "1";
   try {
     const prompt = await takeDuePrompt(db(), device.userId, new Date(), { manual });
@@ -55,6 +59,7 @@ export async function POST(request: Request) {
 
   const device = await authenticateDeviceKey(db(), request.headers.get("authorization"));
   if (!device) return reply("Unauthorized", 401);
+  if (device.scope !== "full") return reply(SEND_ONLY, 403);
   const raw = await request.text();
   if (raw.length > 5_000) return reply("Request too large", 413);
   try {

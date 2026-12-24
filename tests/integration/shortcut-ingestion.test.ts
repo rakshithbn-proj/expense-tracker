@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { deviceKeys, financialAccounts, transactionSources, transactions, users } from "@/server/db/schema";
+import { deviceKeys, financialAccounts, sourceHealth, transactionSources, transactions, users } from "@/server/db/schema";
 import { captureCapabilities } from "@/server/capture/capabilities";
 import { DomainError } from "@/server/errors";
 import { processQueue } from "@/server/ingestion/gmail/service";
@@ -10,6 +10,7 @@ import {
   createDeviceKey,
   deviceSourceIdentifier,
   isRateLimited,
+  listDeviceKeys,
   MAX_SUBMISSIONS_PER_HOUR,
   revokeDeviceKey,
 } from "@/server/ingestion/shortcut/keys";
@@ -55,6 +56,17 @@ describe("device keys", () => {
     await device();
     const [row] = await testDb().select().from(deviceKeys);
     expect(row.lastUsedAt?.toISOString()).toBe(now.toISOString());
+  });
+
+  it("a send-only key says so when authenticated", async () => {
+    const created = await createDeviceKey(testDb(), userId, "Android", "submit");
+    expect((await authenticateDeviceKey(testDb(), `Bearer ${created.key}`, now))?.scope).toBe("submit");
+    expect((await listDeviceKeys(testDb(), userId)).find((k) => k.id === created.id)?.scope).toBe("submit");
+  });
+
+  it("are full unless asked otherwise, and no other scope is accepted", async () => {
+    expect((await device()).scope).toBe("full");
+    await expect(createDeviceKey(testDb(), userId, "Odd", "admin" as never)).rejects.toThrow(DomainError);
   });
 
   it("can't be revoked by another user", async () => {
@@ -208,6 +220,39 @@ describe("SMS and shared receipts", () => {
     await submitFromDevice(testDb(), await device(), { kind: "sms", text: sms, sender: "JD-HDFCBK" }, now);
     expect((await submitFromDevice(testDb(), await device(), { kind: "sms", text: `${sms}  `, sender: "JD-HDFCBK" }, now)).status).toBe("duplicate");
     expect(await sources()).toHaveLength(1);
+  });
+});
+
+describe("SMS from a send-only key", () => {
+  const icici = "ICICI Bank Acct XX123 debited for Rs 5.00 on 24-Oct-26; RAVI KUMAR S  credited. UPI:630099990001. Call 18002662 for dispute.";
+  const cap = async (id: string) => (await captureCapabilities(testDb(), userId)).find((c) => c.id === id)!;
+  const androidKey = () => createDeviceKey(testDb(), userId, "Android", "submit");
+
+  it("is reported as Android, not iPhone", async () => {
+    const android = (await authenticateDeviceKey(testDb(), `Bearer ${(await androidKey()).key}`, now))!;
+    expect((await submitFromDevice(testDb(), android, { kind: "sms", text: icici, sender: "JD-ICICIT-S" }, now)).status).toBe("captured");
+    expect((await cap("android.sms")).lastSuccessAt).not.toBeNull();
+    expect((await cap("android.sms")).tested).toBe("Real bank SMS captured from the Android phone");
+    expect((await cap("iphone.sms")).lastSuccessAt).toBeNull();
+    const health = await testDb().select().from(sourceHealth);
+    expect(health.map((h) => h.sourceName)).toEqual(["Android SMS forwarder"]);
+  });
+
+  it("stays Android when the worker retries it, even after the key is revoked", async () => {
+    const { id } = await androidKey();
+    await enqueueSource(testDb(), { userId, sourceType: "shortcut", sourceIdentifier: deviceSourceIdentifier(id), sourceMessageId: "sms:retry", payload: { kind: "sms", sender: "JD-ICICIT-S", text: icici } }, now);
+    await revokeDeviceKey(testDb(), userId, id);
+    await processQueue(testDb(), { config: null, now: () => now });
+    expect((await cap("android.sms")).lastSuccessAt).not.toBeNull();
+    expect((await cap("iphone.sms")).lastSuccessAt).toBeNull();
+  });
+
+  it("each phone's capabilities are configured only by its own kind of key", async () => {
+    expect((await cap("android.sms")).status).toBe("Not configured");
+    await androidKey();
+    await revokeDeviceKey(testDb(), userId, keyId);
+    expect((await cap("android.sms")).status).toBe("Partially supported");
+    for (const id of ["iphone.quick_add", "iphone.sms", "iphone.share"]) expect((await cap(id)).status, id).toBe("Not configured");
   });
 });
 

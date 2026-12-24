@@ -12,15 +12,19 @@ export const MAX_SUBMISSIONS_PER_HOUR = 120;
 
 const hashKey = (key: string) => createHash("sha256").update(key).digest("hex");
 
-export async function createDeviceKey(db: Executor, userId: string, name: string) {
+// "submit" keys can only send: the explain endpoint, which reads payments, refuses them.
+export type KeyScope = "full" | "submit";
+
+export async function createDeviceKey(db: Executor, userId: string, name: string, scope: KeyScope = "full") {
   const label = name.trim();
   if (!label || label.length > 60) throw new DomainError("invalid_name", "Give the key a name of up to 60 characters, e.g. “iPhone”.");
+  if (scope !== "full" && scope !== "submit") throw new DomainError("invalid_scope", "Choose what the key is used by.");
   const key = `${KEY_PREFIX}${randomBytes(32).toString("base64url")}`;
   const [row] = await db
     .insert(deviceKeys)
-    .values({ userId, name: label, keyHash: hashKey(key), keyPrefix: key.slice(0, KEY_PREFIX.length + 6) })
+    .values({ userId, name: label, keyHash: hashKey(key), keyPrefix: key.slice(0, KEY_PREFIX.length + 6), scope })
     .returning({ id: deviceKeys.id, keyPrefix: deviceKeys.keyPrefix });
-  await recordAudit(db, { userId, entityType: "device_key", entityId: row.id, action: "create", metadata: { name: label } });
+  await recordAudit(db, { userId, entityType: "device_key", entityId: row.id, action: "create", metadata: { name: label, scope } });
   // The only time the key exists in plain text.
   return { id: row.id, key, keyPrefix: row.keyPrefix };
 }
@@ -31,6 +35,7 @@ export async function listDeviceKeys(db: Executor, userId: string) {
       id: deviceKeys.id,
       name: deviceKeys.name,
       keyPrefix: deviceKeys.keyPrefix,
+      scope: deviceKeys.scope,
       createdAt: deviceKeys.createdAt,
       lastUsedAt: deviceKeys.lastUsedAt,
       revokedAt: deviceKeys.revokedAt,
@@ -50,19 +55,19 @@ export async function revokeDeviceKey(db: Executor, userId: string, id: string) 
   await recordAudit(db, { userId, entityType: "device_key", entityId: id, action: "revoke" });
 }
 
-export type AuthenticatedDevice = { keyId: string; userId: string; name: string };
+export type AuthenticatedDevice = { keyId: string; userId: string; name: string; scope: KeyScope };
 
 // Returns null for a missing, malformed, unknown or revoked key; callers answer 401 without details.
 export async function authenticateDeviceKey(db: Executor, authorization: string | null, now = new Date()): Promise<AuthenticatedDevice | null> {
   const key = /^Bearer\s+(\S+)$/i.exec(authorization ?? "")?.[1];
   if (!key || !key.startsWith(KEY_PREFIX) || key.length > 200) return null;
   const [row] = await db
-    .select({ id: deviceKeys.id, userId: deviceKeys.userId, name: deviceKeys.name })
+    .select({ id: deviceKeys.id, userId: deviceKeys.userId, name: deviceKeys.name, scope: deviceKeys.scope })
     .from(deviceKeys)
     .where(and(eq(deviceKeys.keyHash, hashKey(key)), isNull(deviceKeys.revokedAt)));
   if (!row) return null;
   await db.update(deviceKeys).set({ lastUsedAt: now }).where(eq(deviceKeys.id, row.id));
-  return { keyId: row.id, userId: row.userId, name: row.name };
+  return { keyId: row.id, userId: row.userId, name: row.name, scope: row.scope as KeyScope };
 }
 
 export const deviceSourceIdentifier = (keyId: string) => `device:${keyId}`;

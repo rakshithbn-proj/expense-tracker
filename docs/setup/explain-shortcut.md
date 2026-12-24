@@ -10,7 +10,7 @@ How it works: the app keeps the schedule. The phone asks the app "is anything du
 time you open one of your everyday apps. If nothing is due, the Shortcut ends silently in
 under a second.
 
-You need the device key from **Settings → iPhone Shortcut keys** (the same one Quick Add uses
+You need the device key from **Settings → Phone keys** (the same one Quick Add uses
 is fine). Until the app is on a server, this only works on your home Wi-Fi; away from home it
 ends silently and asks later.
 

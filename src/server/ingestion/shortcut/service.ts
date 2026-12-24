@@ -18,7 +18,7 @@ import { parseSms } from "../sms/parsers";
 import { deviceSourceIdentifier, type AuthenticatedDevice } from "./keys";
 
 const UNRECOGNIZED_KEEP_MS = 7 * 86_400_000;
-const SOURCE = { type: "shortcut" as const, name: "iPhone Shortcut" };
+const SOURCE_NAMES = { full: "iPhone Shortcut", submit: "Android SMS forwarder" };
 
 const id = z.string().trim().max(100).optional();
 const amount = z.union([z.number(), z.string()]).transform((v, ctx) => {
@@ -125,7 +125,7 @@ export async function submitFromDevice(db: Database, device: AuthenticatedDevice
     // Kept in the queue; the worker retries it.
     return resultFor(row);
   }
-  await recordHealth(db, device.userId, SOURCE, { ok: true }, now);
+  await recordHealth(db, device.userId, { type: "shortcut", name: SOURCE_NAMES[device.scope] }, { ok: true }, now);
   const [done] = await db.select().from(transactionSources).where(eq(transactionSources.id, row.id));
   return resultFor(done);
 }
