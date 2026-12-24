@@ -96,12 +96,12 @@ export default async function OverviewPage({ searchParams }: PageProps<"/">) {
       )}
 
       <div className={cards.length > 0 ? "grid gap-8 lg:grid-cols-[minmax(0,1fr)_320px] lg:gap-10" : ""}>
-        <section className="group min-w-0" aria-labelledby="net-spend-label">
-          <div id="net-spend-label" className="text-sm text-muted transition-opacity duration-300 group-has-data-playing:opacity-0">
+        <section className="min-w-0" aria-labelledby="net-spend-label">
+          <div id="net-spend-label" className="text-sm text-muted">
             Net spending{reason ? ` · ${reason}` : ""} · {formatMonth(month, startDay)}
             {data.isCurrent ? " so far" : ""}
           </div>
-          <NetSpending amount={formatInrWhole(summary.netSpendPaise)} day={new Date(today).getUTCDay()} />
+          <NetSpending amount={formatInrWhole(summary.netSpendPaise)} />
           {comparison && <div className="mt-3 text-sm text-brand">{comparison}</div>}
           <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
             <span>Spent {formatInr(summary.grossSpendPaise)}</span>

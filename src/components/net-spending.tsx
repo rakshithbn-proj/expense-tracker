@@ -1,66 +1,84 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { istDate } from "@/lib/dates";
 
-// The big figure. Tapping it plays the story of the day (0 = Sunday), then the plain number returns.
-export function NetSpending({ amount, day }: { amount: string; day: number }) {
-  const button = useRef<HTMLButtonElement>(null);
+const REST_MS = 5000;
+
+// The big figure. The story of the day plays when the page opens, then again after each rest, for as long as it's open.
+export function NetSpending({ amount }: { amount: string }) {
+  const figure = useRef<HTMLDivElement>(null);
   const svg = useRef<SVGSVGElement>(null);
-  const raf = useRef(0);
 
-  function rest() {
-    cancelAnimationFrame(raf.current);
-    delete button.current?.dataset.playing;
-    svg.current?.firstElementChild?.replaceChildren();
-    button.current?.querySelectorAll("span").forEach((el) => el.style.removeProperty("transform"));
-  }
+  // Another month or "why" changes the digits, so the story starts over for the new ones.
+  useEffect(() => {
+    const el = figure.current!;
+    const box = svg.current!;
+    const art = box.firstElementChild!;
+    const digits = [...el.querySelectorAll("span")];
+    let stopped = false;
+    let raf = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
 
-  // Another month or "why" changes the digits, so stop a story that was measured for the old ones.
-  useEffect(() => rest, [amount]);
+    function rest() {
+      art.replaceChildren();
+      digits.forEach((d) => d.style.removeProperty("transform"));
+    }
 
-  async function play() {
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const { STORIES, frame } = await import("./net-spending-stories");
-    if (!button.current || !svg.current) return;
-    rest();
+    import("./net-spending-stories").then(({ STORIES, frame }) => {
+      function play() {
+        if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+          timer = setTimeout(play, REST_MS);
+          return;
+        }
+        const day = new Date(istDate(new Date())).getUTCDay();
+        const { left, width } = box.getBoundingClientRect();
+        const fontSize = parseFloat(getComputedStyle(el).fontSize);
+        const glyphs = digits.map((d) => {
+          const r = d.getBoundingClientRect();
+          return { ch: d.textContent, x: r.left - left + r.width / 2, w: r.width };
+        });
+        const last = glyphs[glyphs.length - 1];
+        const U = fontSize / 72;
+        const size = { W: width, U, L: 4 * U, CH: fontSize * 0.7, R: last.x + last.w / 2, glyphs };
+        art.setAttribute("transform", `translate(0 ${fontSize * 0.84})`);
 
-    const box = svg.current.getBoundingClientRect();
-    const fontSize = parseFloat(getComputedStyle(button.current).fontSize);
-    const digits = [...button.current.querySelectorAll("span")];
-    const glyphs = digits.map((el) => {
-      const r = el.getBoundingClientRect();
-      return { ch: el.textContent, x: r.left - box.left + r.width / 2, w: r.width };
+        let start: number | undefined;
+        const tick = (now: number) => {
+          start ??= now;
+          const t = (now - start) / 1000;
+          if (t >= STORIES[day].end) {
+            rest();
+            timer = setTimeout(play, REST_MS);
+            return;
+          }
+          const { art: markup, poses } = frame(day, t, size);
+          art.innerHTML = markup;
+          poses.forEach(([x, y, r, sx, sy], i) => {
+            digits[i].style.transform = `translate(${x}px,${y}px) rotate(${r}deg) scale(${sx},${sy})`;
+          });
+          raf = requestAnimationFrame(tick);
+        };
+        raf = requestAnimationFrame(tick);
+      }
+      if (!stopped) play();
     });
-    const last = glyphs[glyphs.length - 1];
-    const U = fontSize / 72;
-    const size = { W: box.width, U, L: 4 * U, CH: fontSize * 0.7, R: last.x + last.w / 2, glyphs };
-    const art = svg.current.firstElementChild!;
-    art.setAttribute("transform", `translate(0 ${fontSize * 0.84})`);
-    button.current.dataset.playing = "";
 
-    let start: number | undefined;
-    const tick = (now: number) => {
-      start ??= now;
-      const t = (now - start) / 1000;
-      if (t >= STORIES[day].end) return rest();
-      const { art: markup, poses } = frame(day, t, size);
-      art.innerHTML = markup;
-      poses.forEach(([x, y, r, sx, sy], i) => {
-        digits[i].style.transform = `translate(${x}px,${y}px) rotate(${r}deg) scale(${sx},${sy})`;
-      });
-      raf.current = requestAnimationFrame(tick);
+    return () => {
+      stopped = true;
+      cancelAnimationFrame(raf);
+      clearTimeout(timer);
+      rest();
     };
-    raf.current = requestAnimationFrame(tick);
-  }
+  }, [amount]);
 
   return (
-    // The gutter is part of the button so that art leaving the page is clipped at its edge, not at the digits.
-    <button
-      ref={button}
-      type="button"
-      onClick={play}
-      aria-label={`${amount}, play today’s animation`}
-      className="relative -mx-4 mt-2 block w-[calc(100%+2rem)] cursor-pointer touch-manipulation overflow-x-clip whitespace-nowrap px-4 text-left text-[52px] leading-none tracking-[-0.03em] tabular-nums md:text-7xl md:leading-none"
+    // The gutter is part of the figure so that art leaving the page is clipped at its edge, not at the digits.
+    <div
+      ref={figure}
+      role="img"
+      aria-label={amount}
+      className="relative -mx-4 mt-5 overflow-x-clip whitespace-nowrap px-4 text-[52px] leading-none tracking-[-0.03em] tabular-nums md:text-7xl md:leading-none"
       data-testid="net-spending"
     >
       <svg ref={svg} aria-hidden className="story-art pointer-events-none absolute inset-x-4 inset-y-0 h-full w-[calc(100%-2rem)] overflow-visible">
@@ -71,6 +89,6 @@ export function NetSpending({ amount, day }: { amount: string; day: number }) {
           {ch}
         </span>
       ))}
-    </button>
+    </div>
   );
 }
