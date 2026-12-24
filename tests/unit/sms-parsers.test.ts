@@ -57,6 +57,40 @@ describe("bank SMS parsers", () => {
     }
   });
 
+  // ICICI savings-account UPI debit, worded differently since December 2026 (payee, digits and reference invented).
+  const iciciSavings =
+    "ICICI Bank Savings Account XX123 is debited for Rs 100.00 on 24-Dec-26 at 11:17:26 for payment to RAVI KUMAR S  from UPI App. UPI Ref. No.: 630099990002. Call 18002662 for dispute.";
+  const savingsReceived = new Date("2026-12-24T05:48:00Z");
+
+  it("reads an ICICI savings-account UPI debit, from the SMS and from its masked excerpt", () => {
+    for (const [text, referenceId] of [[iciciSavings, "630099990002"], [maskExcerpt(iciciSavings), null]] as const) {
+      const r = parseSms(text, savingsReceived);
+      expect(r?.kind === "transaction" && r.alert).toMatchObject({
+        parserId: "icici.sms_savings_upi_debit",
+        institutionKey: "icici",
+        accountType: "bank_account",
+        accountLast: "123",
+        amountPaise: 100_00,
+        direction: "debit",
+        transactionType: "purchase",
+        merchant: "RAVI KUMAR S",
+        transactionDate: "2026-12-24",
+        sourceTimestamp: new Date("2026-12-24T11:17:26+05:30"),
+        paymentMethod: "upi",
+        referenceId,
+        uncertain: [],
+      });
+    }
+  });
+
+  it("keeps an ICICI savings-account SMS for review if its date is impossible or its wording changed", () => {
+    expect(parseSms(iciciSavings.replace("24-Dec-26", "31-Feb-26"), savingsReceived)?.kind).toBe("unrecognized");
+    for (const text of [`Failed: ${iciciSavings}`, iciciSavings.replace("is debited", "will be debited"), iciciSavings.replace("is debited", "is credited")]) {
+      expect(parseSms(text, savingsReceived), text).toBeNull();
+      expect(looksLikeTransaction(text, "JD-ICICIT-S"), text).toBe(true);
+    }
+  });
+
   it("doesn't read a future autopay notice as a payment", () => {
     expect(
       parseSms("ICICI Bank SAVINGS Account XX123 will be debited for Rs 75.00 on 14-Nov-26 towards Autopay for APPLE MEDIA SER, Create Mandate", received),
