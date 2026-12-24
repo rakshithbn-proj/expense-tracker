@@ -18,6 +18,11 @@ const ICICI_ACCT_UPI_DEBIT =
 const ICICI_ACC_INFO_DEBIT =
   /ICICI Bank Acc XX(\d{2,6}) debited (?:Rs\.?|INR)\s?([\d,]+(?:\.\d{1,2})?) on (\d{1,2}-[A-Za-z]{3}-\d{2,4}) ?Info ?(.+?)\.\s?Avl Bal/i;
 
+// "ICICI Bank Savings Account XX123 is debited for Rs 100.00 on 24-Dec-26 at 11:17:26 for payment to
+// RAVI KUMAR S  from UPI App. UPI Ref. No.: 630012345678. Call 18002662 for dispute."
+const ICICI_SAVINGS_UPI_DEBIT =
+  /^ICICI Bank Savings Account XX(\d{2,6}) is debited for (?:Rs\.?|INR)\s?([\d,]+(?:\.\d{1,2})?) on (\d{1,2}-[A-Za-z]{3}-\d{2,4}) at (\d{1,2}:\d{2}:\d{2}) for payment to (.+?) from UPI App\.(?: ?UPI Ref\. No\.: ?([\d•]+))?/i;
+
 const channelMethod = (info: string) =>
   /\b(?:NEFT|IMPS|RTGS)\b|\*(?:NEFT|IMPS|RTGS)\*/i.test(info) ? ("net_banking" as const) : /\bUPI\b/i.test(info) ? ("upi" as const) : ("unknown" as const);
 
@@ -49,7 +54,13 @@ const withoutTitle = (name: string) => name.replace(/^(?:Mr|Mrs|Ms|Dr)(?:\.\s*|\
 
 export function parseSms(text: string, receivedAt: Date): ParseResult | null {
   const flat = text.replace(/\s+/g, " ").trim();
-  return parseIciciAcctUpiDebit(flat, receivedAt) ?? parseIciciAccInfoDebit(flat, receivedAt) ?? parseSbiAcctTransferDebit(flat, receivedAt) ?? parseBob(flat, receivedAt);
+  return (
+    parseIciciAcctUpiDebit(flat, receivedAt) ??
+    parseIciciSavingsUpiDebit(flat, receivedAt) ??
+    parseIciciAccInfoDebit(flat, receivedAt) ??
+    parseSbiAcctTransferDebit(flat, receivedAt) ??
+    parseBob(flat, receivedAt)
+  );
 }
 
 function parseBob(flat: string, receivedAt: Date): ParseResult | null {
@@ -160,6 +171,34 @@ function parseIciciAcctUpiDebit(flat: string, receivedAt: Date): ParseResult | n
     paymentMethod: "upi",
     // A masked excerpt (replayed on Retry) has lost the reference digits.
     referenceId: m[5] && /^\d{6,}$/.test(m[5]) ? m[5] : null,
+    uncertain: dateUncertainty(date, receivedAt),
+  };
+  return { kind: "transaction", alert };
+}
+
+function parseIciciSavingsUpiDebit(flat: string, receivedAt: Date): ParseResult | null {
+  const m = ICICI_SAVINGS_UPI_DEBIT.exec(flat);
+  if (!m) return null;
+  const date = parseMonthName(m[3]);
+  if (!date) return { kind: "unrecognized", reason: `icici sms: unreadable date "${m[3]}"` };
+  const alert: ParsedAlert = {
+    parserId: "icici.sms_savings_upi_debit",
+    ...icici,
+    accountType: "bank_account",
+    accountLast: m[1],
+    amountPaise: amount(m[2]),
+    currency: "INR",
+    direction: "debit",
+    transactionType: "purchase",
+    status: "posted",
+    // "from UPI App" is the bank's fixed wording; it doesn't say which app was used.
+    merchant: cleanMerchant(m[5]),
+    description: m[0].trim(),
+    transactionDate: date,
+    sourceTimestamp: istTimestamp(date, m[4]),
+    paymentMethod: "upi",
+    // A masked excerpt (replayed on Retry) has lost the reference digits.
+    referenceId: m[6] && /^\d{6,}$/.test(m[6]) ? m[6] : null,
     uncertain: dateUncertainty(date, receivedAt),
   };
   return { kind: "transaction", alert };
