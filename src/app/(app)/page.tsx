@@ -9,6 +9,7 @@ import { LineCompareChart } from "@/components/charts/line-compare";
 import { Icon } from "@/components/icon";
 import { InsightList } from "@/components/insight-list";
 import { MonthNav } from "@/components/month-nav";
+import { NetSpending } from "@/components/net-spending";
 import { TransactionRow } from "@/components/transaction-row";
 import { Card, Definition, EmptyState, PageHeader, SampleBanner, StatTile, TextLink } from "@/components/ui";
 import { addDays, addMonths, istDate, isValidMonth, monthOf, monthRange } from "@/lib/dates";
@@ -95,14 +96,12 @@ export default async function OverviewPage({ searchParams }: PageProps<"/">) {
       )}
 
       <div className={cards.length > 0 ? "grid gap-8 lg:grid-cols-[minmax(0,1fr)_320px] lg:gap-10" : ""}>
-        <section className="min-w-0" aria-labelledby="net-spend-label">
-          <div id="net-spend-label" className="text-sm text-muted">
+        <section className="group min-w-0" aria-labelledby="net-spend-label">
+          <div id="net-spend-label" className="text-sm text-muted transition-opacity duration-300 group-has-data-playing:opacity-0">
             Net spending{reason ? ` · ${reason}` : ""} · {formatMonth(month, startDay)}
             {data.isCurrent ? " so far" : ""}
           </div>
-          <div className="mt-2 text-[52px] leading-none tracking-[-0.03em] tabular-nums md:text-7xl md:leading-none" data-testid="net-spending">
-            {formatInrWhole(summary.netSpendPaise)}
-          </div>
+          <NetSpending amount={formatInrWhole(summary.netSpendPaise)} day={new Date(today).getUTCDay()} />
           {comparison && <div className="mt-3 text-sm text-brand">{comparison}</div>}
           <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
             <span>Spent {formatInr(summary.grossSpendPaise)}</span>
